@@ -2325,9 +2325,7 @@ class WomanCharacter {
     this.facing = (this.targetStepX >= this.exitStartX - 10) ? 'RIGHT' : 'LEFT';
 
     this.game.camera.setOverview();
-
     this.game.updateWomanStatus('Kvinna: Hoppar ur bilen...');
-    this.game.showToast('🚪 Bildörren öppnas... Kvinnan hoppar ut ur bilen!');
   }
 
   update(deltaTime) {
@@ -2380,7 +2378,6 @@ class WomanCharacter {
         this.game.camera.setOverview();
         this.game.updateWomanStatus('Kvinna: Redo att springa! [WASD/Pilar]');
         this.game.showControlsHint(true);
-        this.game.showToast('🏃‍♀️ Spring över vägen! Se upp för bilarna!');
       }
       return;
     }
@@ -2556,10 +2553,7 @@ class WomanCharacter {
         const goal = this.game.goal || this.goal;
         const distToGoal = Math.hypot(this.x - goal.x, this.y - goal.y);
         if (distToGoal <= goal.radius && this.zoneCooldown <= 0 && !this.game.midsommarComplete && this.game.transition.state === 'IDLE') {
-          if (this.flowersPicked >= this.maxCarry) {
-            this.zoneCooldown = 2.0;
-            this.game.showToast('💐 Famnen är full (4/4)! Spring över vägen till gräsplätten och bygg på midsommarstången!');
-          } else {
+          if (this.flowersPicked < this.maxCarry) {
             this.reachGoal();
           }
         }
@@ -2787,9 +2781,6 @@ class WomanCharacter {
     this.game.updateLivesUI();
     this.game.updateFlowerUI();
     this.game.updateWomanStatus(isMoped ? 'Kvinna: PÅKÖRD AV PACKMOPPE! 💀' : 'Kvinna: PÅKÖRD – FLÖG IVÄG! 💀');
-    this.game.showToast(isMoped
-      ? '💥🛵 PÅKÖRD AV PACKMOPPEN! Kvinnan flög iväg i luften — GAME OVER!'
-      : '💥🚗 PÅKÖRD! Kvinnan flög iväg i luften — GAME OVER!');
   }
 
   takeShotDamage(sourceX, sourceY) {
@@ -2880,9 +2871,6 @@ class WomanCharacter {
     this.state = 'CONTROLLABLE';
     this.game.camera.setOverview();
     this.game.updateWomanStatus('Kvinna: Styrbar! [WASD/Piltangenter]');
-    this.game.showToast(this.crossingSide === 'EAST'
-      ? '🚶‍♀️ Tillbaka vid ängskanten! Plocka nya blommor på ängen eller spring över vägen!'
-      : '🚶‍♀️ Försök korsa vägen igen! Se upp för bilarna från båda hållen!');
   }
 
   reachGoal() {
@@ -2891,7 +2879,6 @@ class WomanCharacter {
     this.celebrateTimer = 0;
     this.isMoving = false;
     this.game.updateWomanStatus('Kvinna: FRAMME! Säker över vägen! 🎉');
-    this.game.showToast('🎉 Du klarade det! Reser vidare till Ängen...');
 
     // Festliga konfettipartiklar
     for (let i = 0; i < 30; i++) {
@@ -4106,6 +4093,7 @@ class BlueClintGame {
     this.gameModalDesc = document.getElementById('game-modal-desc');
     this.gameModalStats = document.getElementById('game-modal-stats');
     this.btnModalRestart = document.getElementById('btn-modal-restart');
+    this.btnModalQuit = document.getElementById('btn-modal-quit');
     this.startOverlay = document.getElementById('start-overlay');
     this.btnStartGame = document.getElementById('btn-start-game');
     this.introCrawlOverlay = document.getElementById('intro-crawl-overlay');
@@ -4529,7 +4517,6 @@ class BlueClintGame {
     // Starta trafiken och den blå bilen med däckskrik direkt!
     this.redCar.spawn();
     this.updateRedCarStatus('Röd bil: Kör');
-    this.showToast('⚡ Blå bil rusar ner mot korsningen — hör däckskriket!');
 
     setTimeout(() => {
       if (this.gameStarted && this.currentScene === 'KORSNING') {
@@ -4724,10 +4711,13 @@ class BlueClintGame {
       }
     });
 
-    // Spela igen-knapp i Vinst / Game Over-modalen
+    // Spela igen & Avsluta spelet-knappar i Vinst / Game Over-modalen
     this.btnModalRestart?.addEventListener('click', () => {
       this.hideEndModal();
       this.restartFullGame();
+    });
+    this.btnModalQuit?.addEventListener('click', () => {
+      this.quitGame();
     });
 
     // Stäng stående-mobil-tipset vid tryck
@@ -5376,7 +5366,7 @@ class BlueClintGame {
     }
 
     if (this.midsommarFlowers >= this.midsommarGoal) {
-      // VINST! Midsommarstången är klar (16/16)!
+      // VINST! Midsommarstången är klar (20/20)!
       this.midsommarComplete = true;
       this.woman.state = 'SAFE';
       this.woman.celebrateTimer = 0;
@@ -5384,25 +5374,15 @@ class BlueClintGame {
       this.woman.facing = 'DOWN';
       this.camera.setOverview();
       this.updateWomanStatus(`Kvinna: GLAD MIDSOMMAR! Stången är klar! (${this.midsommarGoal}/${this.midsommarGoal}) 🌼🇸🇪`);
-      this.showToast(`🌼🇸🇪 GLAD MIDSOMMAR! Alla ${this.midsommarGoal} blåklintar är samlade och midsommarstången står färdig!`);
       setTimeout(() => {
         this.showEndModal('VICTORY', `Midsommarstången står färdig, prunkande av ${this.midsommarGoal} blåklintar och vajar i sommarvinden på gräsplätten!`);
       }, 1700);
     } else if (this.midsommarStage > prevStage) {
-      const stageNotices = [
-        '',
-        '🌿 STEG 1 KLART (4/20): Huvudstången reser sig med gröna björklöv! Hämta fler blåklintar!',
-        '🌿 STEG 2 KLART (8/20): Tvärslån är på plats! Nu skjuter bonden DUBBELSKOTT och trafiken blir tätare!',
-        '🌿 STEG 3 KLART (12/20): Första ringen (vänster lövkrans) hänger uppe! En ring till!',
-        '🌿 STEG 4 KLART (16/20): Båda ringarna hänger uppe! Sista vändan (4 blommor kvar) — se upp för sportbilar!'
-      ];
       this.updateWomanStatus(`Kvinna: Steg ${this.midsommarStage}/5 klart! (${this.midsommarFlowers}/${this.midsommarGoal})`);
-      this.showToast(stageNotices[this.midsommarStage]);
     } else {
       const nextMilestone = this.midsommarMilestones[this.midsommarStage] || this.midsommarGoal;
       const needed = nextMilestone - this.midsommarFlowers;
       this.updateWomanStatus(`Kvinna: Lämnade ${added} 🌸 (${this.midsommarFlowers}/${this.midsommarGoal} — ${needed} kvar till Steg ${this.midsommarStage + 1})`);
-      this.showToast(`🌸 ${added} blåklintar lagda vid stången (${this.midsommarFlowers}/${this.midsommarGoal}) — ${needed} till så växer stången till Steg ${this.midsommarStage + 1}!`);
     }
   }
 
@@ -5581,17 +5561,16 @@ class BlueClintGame {
         this.woman.zoneCooldown = 1.8;
         this.camera.setOverview();
         this.camera.snapTo(this.mapWidth / 2, 850, 1.0);
-        this.showControlsHint(true);
+        this.hideToast();
         this.updateWomanStatus(`Kvinna: Spring hem till gräsplätten! (${this.woman.flowersPicked} 🌸)`);
-        this.showToast(`🏃‍♀️ Korsa vägen tillbaka till gräsplätten och bygg midsommarstången! (${this.woman.flowersPicked} 🌸 i famnen)`);
       } else {
         // Normal återkomst till bilsidan
         this.woman.crossingSide = 'WEST';
         this.woman.respawnAtCar();
         this.camera.setOverview();
         this.camera.snapTo(this.mapWidth / 2, 850, 1.0);
+        this.hideToast();
         this.updateWomanStatus('Kvinna: Redo att korsa vägen');
-        this.showToast('🛣️ Tillbaka vid korsningen! Korsa vägen till ängen eller bygg på midsommarstången.');
       }
 
       // Uppdatera gränssnitt
@@ -6147,9 +6126,83 @@ class BlueClintGame {
       force: true,
       onComplete: () => {
         this.blueCar.spawn();
-        this.showToast('🚗 Ny omgång! Blå bil rusar in mot korsningen — dags att bygga midsommarstång!');
       }
     });
+  }
+
+  quitGame() {
+    this.hideEndModal();
+    this.hideToast();
+    this.showControlsHint(false);
+    if (this.isFullscreen()) {
+      this.exitFullscreen();
+    }
+
+    this.gameStarted = false;
+    if (this.redRespawnTimer) {
+      clearTimeout(this.redRespawnTimer);
+      this.redRespawnTimer = null;
+    }
+
+    // Stoppa alla ljud
+    this.sound?.stopTireScreech();
+    this.sound?.stopBlueCarApproach();
+    this.sound?.stopCarDoorOpen();
+    this.sound?.stopPassingCars();
+    this.sound?.stopCarCrash();
+    this.sound?.stopGunShots();
+    this.sound?.stopFarmerAngry();
+    this.sound?.stopGrassRunning();
+    this.sound?.stopMeadowAmbience(0);
+
+    // Återställ spelstatus, fordon och karaktärer till utgångsläget
+    this.woman.lives = 3;
+    this.woman.flowersPicked = 0;
+    this.woman.hasFlower = false;
+    this.woman.velX = 0;
+    this.woman.velY = 0;
+    this.woman.crossingSide = 'WEST';
+    this.woman.zoneCooldown = 0;
+    this.woman.crashPhase = 'NONE';
+    this.woman.crashZ = 0;
+    this.woman.crashSpinAngle = 0;
+    this.woman.crashModalShown = false;
+    this.woman.state = 'IN_CAR';
+    this.woman.visible = false;
+
+    this.redCar.visible = false;
+    this.redCar.speed = 195;
+    this.blueCar.visible = false;
+    this.blueCar.state = 'IDLE';
+    this.trafficCars = [];
+    this.bloodPools = [];
+    this.skidmarks = [];
+    this.particles = [];
+
+    this.midsommarFlowers = 0;
+    this.poleGrowthVisual = 0;
+    this.midsommarStage = 0;
+    this.midsommarComplete = false;
+    this.tripsCompleted = 0;
+    this.pendingCrossingEntry = 'CAR';
+
+    this.transition.state = 'IDLE';
+    this.transition.alpha = 0;
+    this.transition.pendingScene = null;
+    this.transition.onComplete = null;
+    this.currentScene = 'KORSNING';
+    this.assets.background = this.assets.backgroundCrossing;
+    this.camera.setOverview();
+    this.camera.snapTo(this.mapWidth / 2, 850, 1.0);
+    this.farmer.reset();
+    this.resetFlowerPatches();
+    this.updateLivesUI();
+    this.updateFlowerUI();
+    this.updatePoleUI();
+
+    if (this.startOverlay) {
+      this.startOverlay.classList.remove('hidden');
+    }
   }
 
   renderMeadowOverlays(ctx) {

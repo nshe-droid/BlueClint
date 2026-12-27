@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="css/style.css?v=5.9">
+  <link rel="stylesheet" href="css/style.css?v=6.0">
 </head>
 <body>
   <div id="game-app">
@@ -122,7 +122,10 @@
           <h2 class="game-modal-title" id="game-modal-title">GLAD MIDSOMMAR!</h2>
           <p class="game-modal-desc" id="game-modal-desc">Midsommarstången står färdig och prunkande på gräsplätten!</p>
           <div class="game-modal-stats" id="game-modal-stats"></div>
-          <button id="btn-modal-restart" class="modal-restart-btn">🔄 Spela igen</button>
+          <div class="modal-actions">
+            <button id="btn-modal-restart" class="modal-restart-btn">🔄 Spela igen</button>
+            <button id="btn-modal-quit" class="modal-quit-btn">🚪 Avsluta spelet</button>
+          </div>
         </div>
       </div>
 
@@ -153,6 +156,6 @@
     </main>
   </div>
 
-  <script src="js/game.js?v=8.16"></script>
+  <script src="js/game.js?v=8.18"></script>
 </body>
 </html>
