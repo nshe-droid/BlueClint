@@ -2264,21 +2264,17 @@ class WomanCharacter {
       return;
     }
     if (this.flowersPicked >= this.maxCarry) {
-      this.game.showToast('💐 Famnen är full (4/4)! Spring ner till vägen och bär hem dem till midsommarstången!');
       return;
     }
     const nearbyPatch = this.game.getNearbyFlowerPatch(this.x, this.y, 185);
     if (nearbyPatch) {
       this.startPickingFlower(nearbyPatch);
-    } else {
-      this.game.showToast('🌸 Gå närmare en av blåklintsplättarna på ängen!');
     }
   }
 
   startPickingFlower(patch) {
     if (this.isPicking) return;
     if (!patch.isHeartBonus && this.flowersPicked >= this.maxCarry) {
-      this.game.showToast('💐 Famnen är redan full (4/4)! Spring ner till vägen för att gå tillbaka över korsningen!');
       return;
     }
     this.isPicking = true;
@@ -2298,10 +2294,8 @@ class WomanCharacter {
 
     if (patch.isHeartBonus) {
       this.game.updateWomanStatus('Kvinna: Plockar sällsynt Guldblomma (+1 ❤️)... ✨');
-      this.game.showToast('💛 Plockar Guldblomma (+1 ❤️)...');
     } else {
       this.game.updateWomanStatus(`Kvinna: Plockar blåklint vid ${patch.name}... 🌸`);
-      this.game.showToast(`🌸 Plockar blåklint vid ${patch.name}...`);
     }
   }
 
@@ -2538,15 +2532,9 @@ class WomanCharacter {
         const exitZone = this.game.meadowExitZone;
         if (exitZone && this.zoneCooldown <= 0 && this.game.transition.state === 'IDLE') {
           const distToExit = Math.hypot(this.x - exitZone.x, this.y - exitZone.y);
-          if (distToExit <= exitZone.radius) {
-            if (this.flowersPicked >= this.maxCarry) {
-              this.zoneCooldown = 2.0;
-              this.game.returnFromMeadow();
-            } else {
-              this.zoneCooldown = 2.2;
-              const missing = this.maxCarry - this.flowersPicked;
-              this.game.showToast(`🔒 Du måste plocka alla 4 blåklintar (${this.flowersPicked}/4) innan du får lämna ängen! (${missing} kvar)`);
-            }
+          if (distToExit <= exitZone.radius && this.flowersPicked >= this.maxCarry) {
+            this.zoneCooldown = 2.0;
+            this.game.returnFromMeadow();
           }
         }
       } else {
@@ -2856,12 +2844,10 @@ class WomanCharacter {
     this.game.updateFlowerUI();
 
     if (this.lives > 0) {
-      this.game.showToast(`💥 AJ! Bonden sköt dig! Du tappade blommorna — nya blåklintar växte upp på ängen! (${'❤️'.repeat(this.lives)})`);
       this.game.updateWomanStatus(`Kvinna: Skjuten! Plocka 4/4 nya blåklintar (❤️ x ${this.lives})`);
     } else {
       this.state = 'DEAD';
       this.isMoving = false;
-      this.game.showToast('💀 GAME OVER! Bonden sänkte dig och drev bort dig från ängen!');
       this.game.updateWomanStatus('Kvinna: GAME OVER!');
       setTimeout(() => {
         this.game.showEndModal('GAMEOVER', 'Bonden fick in en fullträff och drev bort dig från ängen. Ta skydd bakom höbalarna och vägskylten!');
@@ -3143,62 +3129,6 @@ class WomanCharacter {
     }
 
     ctx.restore();
-
-    // 3. Om nära en blåklintsplätt eller Guldblomma på ängen och inte redan plockar, visa interaktionsprompt!
-    if (!isCrossing && !this.isPicking) {
-      const nearHeart = this.lives < 3 ? this.game.getNearbyHeartFlower(this.x, this.y, 185) : null;
-      const nearPatch = nearHeart || (this.flowersPicked < this.maxCarry ? this.game.getNearbyFlowerPatch(this.x, this.y, 185) : null);
-      if (nearPatch) {
-        this.drawFlowerPrompt(ctx, nearPatch, dh);
-      }
-    }
-  }
-
-  drawFlowerPrompt(ctx, patch, charHeight = 300) {
-    const aspectComp = this.game.camera ? this.game.camera.getSpriteAspectComp(this.game.canvas) : 1;
-    ctx.save();
-    ctx.translate(this.x, this.y - charHeight - 22);
-    if (aspectComp !== 1) {
-      ctx.scale(aspectComp, 1);
-    }
-
-    const pulse = 1.0 + Math.sin(performance.now() * 0.006) * 0.04;
-    ctx.scale(pulse, pulse);
-
-    const text = patch.isHeartBonus
-      ? `Tryck [E] / Mellanslag för Guldblomma (+1 ❤️) ✨`
-      : `Tryck [E] / Mellanslag för att plocka blåklint 🌸`;
-    ctx.font = '600 14px Outfit, sans-serif';
-    const textMetrics = ctx.measureText(text);
-    const boxW = textMetrics.width + 26;
-    const boxH = 34;
-
-    // Bakgrundsbubbla (utan tung shadowBlur för hög FPS)
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-    ctx.strokeStyle = 'rgba(96, 165, 250, 0.9)';
-    ctx.lineWidth = 2;
-
-    ctx.beginPath();
-    ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    // Liten pil nedåt
-    ctx.beginPath();
-    ctx.moveTo(-6, boxH / 2);
-    ctx.lineTo(0, boxH / 2 + 7);
-    ctx.lineTo(6, boxH / 2);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
-    ctx.fill();
-    ctx.stroke();
-
-    // Text
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 0, 0);
-
-    ctx.restore();
   }
 
   drawVectorCharacter(ctx) {
@@ -3448,9 +3378,11 @@ class FarmerCharacter {
       }
     }
 
-    // 2. Uppdatera hagelkorn (pellets)
+    // 2. Uppdatera hagelkorn (pellets) med delsteg så snabba skott aldrig hoppar igenom höbalar
     for (let i = this.pellets.length - 1; i >= 0; i--) {
       const p = this.pellets[i];
+      const prevX = p.x;
+      const prevY = p.y;
       p.x += p.vx * deltaTime;
       p.y += p.vy * deltaTime;
       p.life += deltaTime;
@@ -3469,18 +3401,33 @@ class FarmerCharacter {
         });
       }
 
-      // Kontrollera skyddskollision (Cover check mot höbalar, staket och vägskylt)
-      if (this.game.isCoverObstacle(p.x, p.y)) {
-        // Skottet träffade en höbal eller staketet!
-        // Skapa partiklar (hö/träflis)
+      // Kontrollera skyddskollision längs hela steget (Cover check mot alla höbalar och vägskylt)
+      const stepDist = Math.hypot(p.x - prevX, p.y - prevY);
+      const steps = Math.max(1, Math.ceil(stepDist / 12));
+      let hitCover = false;
+      let hitX = p.x;
+      let hitY = p.y;
+      for (let s = 1; s <= steps; s++) {
+        const sx = prevX + (p.x - prevX) * (s / steps);
+        const sy = prevY + (p.y - prevY) * (s / steps);
+        if (this.game.isCoverObstacle(sx, sy)) {
+          hitCover = true;
+          hitX = sx;
+          hitY = sy;
+          break;
+        }
+      }
+
+      if (hitCover) {
+        // Skottet träffade en höbal eller vägskylten!
         for (let k = 0; k < 6; k++) {
           this.game.addParticle({
-            x: p.x,
-            y: p.y,
+            x: hitX,
+            y: hitY,
             vx: -p.vx * 0.15 + (Math.random() - 0.5) * 60,
             vy: -p.vy * 0.15 + (Math.random() - 0.5) * 60,
             radius: Math.random() * 3 + 1.5,
-            color: p.y < 650 ? '#fde047' : '#d97706', // gul hö eller brunt trä
+            color: hitY < 1250 ? '#fde047' : '#93c5fd', // gul hö eller blå skyltgnista
             life: 0,
             maxLife: 0.5
           });
@@ -4973,6 +4920,17 @@ class BlueClintGame {
     }
   }
 
+  hideToast() {
+    if (this.toastTimer) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    const toast = document.getElementById('stage-info-toast');
+    if (toast) {
+      toast.classList.add('hidden');
+    }
+  }
+
   showToast(text, durationMs = 4500) {
     const toast = document.getElementById('stage-info-toast');
     if (toast) {
@@ -5207,27 +5165,6 @@ class BlueClintGame {
         ctx.arc(-18 + sway, -64, 4, 0, Math.PI * 2);
         ctx.arc(24 + sway, -44, 3.2, 0, Math.PI * 2);
         ctx.fill();
-
-        // 6. Högkontrast-etikett i mörk piller-bakgrund under blommorna (snabb utan shadowBlur)
-        ctx.font = 'bold 19px Outfit, sans-serif';
-        const labelText = isInRange ? `[E] Plocka: ${patch.name}` : patch.name;
-        const textW = ctx.measureText(labelText).width;
-        const pillW = textW + 24;
-        const pillH = 30;
-        const pillY = 48;
-
-        ctx.fillStyle = 'rgba(10, 16, 30, 0.88)';
-        ctx.strokeStyle = isInRange ? '#facc15' : '#60a5fa';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(-pillW / 2, pillY - pillH / 2, pillW, pillH, 15);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = isInRange ? '#fef08a' : '#dbeafe';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(labelText, 0, pillY + 1);
       } else {
         // Redan plockad: liten avklippt grästuva + diskret gnista
         ctx.fillStyle = 'rgba(21, 128, 61, 0.55)';
@@ -5239,10 +5176,6 @@ class BlueClintGame {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('✨', 0, -4);
-
-        ctx.font = '600 14px Outfit, sans-serif';
-        ctx.fillStyle = '#cbd5e1';
-        ctx.fillText('(Plockad)', 0, 22);
       }
 
       ctx.restore();
@@ -5316,20 +5249,6 @@ class BlueClintGame {
       ctx.textBaseline = 'middle';
       ctx.fillText('❤️', sway, bobY);
 
-      // Etikett under
-      ctx.font = 'bold 18px Outfit, sans-serif';
-      const labelText = isInRange ? '[E] Guldblomma (+1 ❤️)' : 'Guldblomma (+1 ❤️)';
-      const pillW = ctx.measureText(labelText).width + 24;
-      ctx.fillStyle = 'rgba(20, 15, 5, 0.9)';
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.roundRect(-pillW / 2, 34, pillW, 30, 15);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#fef08a';
-      ctx.fillText(labelText, 0, 50);
-
       ctx.restore();
     }
   }
@@ -5343,7 +5262,6 @@ class BlueClintGame {
   onHeartFlowerPicked(hf) {
     this.updateLivesUI();
     this.updateWomanStatus(`Kvinna: +1 ❤️ från Guldblomman! (${'❤️'.repeat(this.woman.lives)})`);
-    this.showToast(`💛❤️ Snyggt vågat! Guldblomman gav dig +1 LIV! (${'❤️'.repeat(this.woman.lives)})`);
     const px = hf ? hf.x : this.woman.x;
     const py = hf ? hf.y : this.woman.y;
     for (let i = 0; i < 36; i++) {
@@ -5376,13 +5294,6 @@ class BlueClintGame {
     this.updateWomanStatus(`Kvinna: I famnen ${totalCount}/${this.woman.maxCarry} 🌸 (Stång: ${this.midsommarFlowers}/${this.midsommarGoal})`);
     // Bonden blir rasande när hon stjäl hans blåklint!
     this.sound?.playFarmerAngry(0.65);
-
-    if (totalCount >= this.woman.maxCarry) {
-      this.showToast(`💐 Full famn (4/4)! Utgången nere vid vägen är UPPLÅST — spring hem till midsommarstången!`);
-    } else {
-      const left = this.woman.maxCarry - totalCount;
-      this.showToast(`🌸 Plockade blåklint vid ${patch ? patch.name : 'ängen'}! (${totalCount}/4 — plocka ${left} till för att låsa upp utgången!)`);
-    }
 
     // Konfetti och blomblad vid framgång
     const px = patch ? patch.x : this.woman.x;
@@ -5422,7 +5333,6 @@ class BlueClintGame {
   returnFromMeadow() {
     if (this.transition.state !== 'IDLE') return;
     this.pendingCrossingEntry = 'MEADOW';
-    this.showToast(`🏃‍♀️ Springer ut mot landsvägen med ${this.woman.flowersPicked} blåklint! Se upp för bilarna!`);
     this.switchScene('KORSNING');
   }
 
@@ -5647,12 +5557,8 @@ class BlueClintGame {
       this.updateLivesUI();
       this.updateFlowerUI();
       this.updatePoleUI();
-      const diff = this.getDifficultyLevel();
-      const farmerNote = diff === 0
-        ? 'se upp för bonden!'
-        : (diff === 1 ? 'vända 2 — bonden är snabbare nu!' : `vända ${diff + 1} — bonden är rasande, använd skydd!`);
+      this.hideToast();
       this.updateWomanStatus(`Kvinna: Plocka blåklint! [E] (${this.woman.flowersPicked}/${this.woman.maxCarry})`);
-      this.showToast(`🌾 Plocka blåklint [E] och spring tillbaka ner till vägen — ${farmerNote}`);
     } else {
       // Byt tillbaka till Korsningen (BakMap_Korsning.jpg) och tona ut fågelsången från ängen
       this.sound?.stopMeadowAmbience(350);
@@ -5949,6 +5855,24 @@ class BlueClintGame {
         return true;
       }
 
+      // 4b. Höbal - Övre vänstra (vid granarna, x: 278..368, bas y: 345..384)
+      if (x + radius >= 280 && x - radius <= 366 &&
+          y + radius >= 345 && y - radius <= 384) {
+        return true;
+      }
+
+      // 4c. Höbal - Lilla övre vänstra (x: 416..468, bas y: 325..348)
+      if (x + radius >= 418 && x - radius <= 466 &&
+          y + radius >= 325 && y - radius <= 348) {
+        return true;
+      }
+
+      // 4d. Höbal - Övre högra (x: 2315..2415, bas y: 430..472)
+      if (x + radius >= 2318 && x - radius <= 2412 &&
+          y + radius >= 430 && y - radius <= 472) {
+        return true;
+      }
+
       // 5. Det bruna staketet (Solida sektioner med öppna hål)
       // Staketets baslinje vid marken är y: 770..810. Hålen är helt öppna!
       if (y + radius >= 770 && y - radius <= 810) {
@@ -6041,17 +5965,26 @@ class BlueClintGame {
   isCoverObstacle(x, y) {
     if (this.currentScene !== 'ANG') return false;
 
-    // 1. Höbal - Center / Kullen (solitt skydd)
-    if (x >= 904 && x <= 1045 && y >= 472 && y <= 585) return true;
+    // 1. Höbal - Övre vänstra vid granarna (solitt skydd)
+    if (x >= 265 && x <= 380 && y >= 245 && y <= 400) return true;
 
-    // 2. Höbal - Nedre vänstra (solitt skydd)
-    if (x >= 84 && x <= 281 && y >= 737 && y <= 915) return true;
+    // 2. Höbal - Lilla övre vänstra (solitt skydd)
+    if (x >= 408 && x <= 478 && y >= 250 && y <= 360) return true;
 
-    // 3. Höbal - Nedre högra (solitt skydd)
-    if (x >= 2071 && x <= 2287 && y >= 978 && y <= 1165) return true;
+    // 3. Höbal - Center / Övre mitten på kullen (solitt skydd inkl. brösthöjd bakom balen)
+    if (x >= 892 && x <= 1058 && y >= 395 && y <= 595) return true;
 
-    // 4. Vägskylten (Töreboda / Skövde, plåtskylt som stoppar hagel)
-    if (x >= 1041 && x <= 1318 && y >= 1302 && y <= 1615) return true;
+    // 4. Höbal - Nedre vänstra (solitt skydd inkl. brösthöjd bakom balen)
+    if (x >= 72 && x <= 292 && y >= 665 && y <= 925) return true;
+
+    // 5. Höbal - Nedre högra (solitt skydd inkl. brösthöjd bakom balen)
+    if (x >= 2060 && x <= 2298 && y >= 910 && y <= 1175) return true;
+
+    // 6. Höbal - Övre högra (solitt skydd)
+    if (x >= 2305 && x <= 2426 && y >= 330 && y <= 485) return true;
+
+    // 7. Vägskylten (Töreboda / Skövde, plåtskylt som stoppar hagel)
+    if (x >= 1041 && x <= 1318 && y >= 1275 && y <= 1615) return true;
 
     // Obs: Det låga, trasiga gärdsgårdsstaketet har öppna glipor så hagelskotten
     // från bonden uppe på kullen flyger rakt över/igenom ner på den nedre ängen!
@@ -6353,39 +6286,15 @@ class BlueClintGame {
   handleCanvasClick(event) {
     const pos = this.getMapCoordinates(event);
 
-    // Klicka på vägskylten, höbalar, staketet eller en blåklintsplätt på ängen!
+    // Klicka på en blåklintsplätt eller Guldblomman på ängen för att plocka om kvinnan står nära
     if (this.currentScene === 'ANG') {
-      // Klicka på vägskylten för att läsa skylten
-      if (pos.x >= 1041 && pos.x <= 1318 && pos.y >= 1302 && pos.y <= 1611) {
-        this.showToast('🪧 Vägskylt: Töreboda ➡️ (övre) | Skövde ➡️ (nedre)');
-        return;
-      }
-
-      // Klicka på höbalar
-      if ((pos.x >= 904 && pos.x <= 1045 && pos.y >= 472 && pos.y <= 571) ||
-          (pos.x >= 2071 && pos.x <= 2287 && pos.y >= 978 && pos.y <= 1159) ||
-          (pos.x >= 84 && pos.x <= 281 && pos.y >= 737 && pos.y <= 908)) {
-        this.showToast('🌾 En stor rund höbal som doftar ljuvligt av nyslaget sommarhö!');
-        return;
-      }
-
-      // Klicka på staketet
-      if (pos.x >= 450 && pos.x <= 2050 && pos.y >= 680 && pos.y <= 820) {
-        this.showToast('🪵 Ett gammalt trästaket. Gå genom hålen och öppningarna för att passera!');
-        return;
-      }
-
-      // Klicka på Guldblomman (+1 ❤️) om den finns och kvinnan har färre än 3 liv
       if (this.heartFlower && !this.heartFlower.picked && this.woman.lives < 3 &&
           Math.hypot(this.heartFlower.x - pos.x, this.heartFlower.y - pos.y) <= 100) {
         const distToHeart = Math.hypot(this.woman.x - this.heartFlower.x, this.woman.y - this.heartFlower.y);
         if (distToHeart <= 220) {
           this.woman.startPickingFlower(this.heartFlower);
-          return;
-        } else {
-          this.showToast('💛 Gå närmare Guldblomman uppe nära bonden för att plocka den!');
-          return;
         }
+        return;
       }
 
       const clickedPatch = this.flowerPatches.find(p => !p.picked && Math.hypot(p.x - pos.x, p.y - pos.y) <= 100);
@@ -6393,21 +6302,21 @@ class BlueClintGame {
         const distToWoman = Math.hypot(this.woman.x - clickedPatch.x, this.woman.y - clickedPatch.y);
         if (distToWoman <= 220) {
           this.woman.startPickingFlower(clickedPatch);
-          return;
-        } else {
-          this.showToast(`🌸 Gå lite närmare ${clickedPatch.name} för att plocka blomman!`);
         }
+        return;
       }
     }
 
-    this.waypoints.push({
-      x: pos.x,
-      y: pos.y,
-      timestamp: Date.now()
-    });
+    if (this.showGrid || this.showPath) {
+      this.waypoints.push({
+        x: pos.x,
+        y: pos.y,
+        timestamp: Date.now()
+      });
 
-    if (this.waypoints.length > 20) {
-      this.waypoints.shift();
+      if (this.waypoints.length > 20) {
+        this.waypoints.shift();
+      }
     }
   }
 
@@ -6764,6 +6673,34 @@ class BlueClintGame {
         drawList.push({ y: fy, draw: () => this.farmer.draw(this.ctx) });
       }
 
+      // Övre vänstra höbalen vid granarna (bas y: 384, x: 278..368)
+      if (this.assets.backgroundMeadow && wy < 384 && wx > 200 && wx < 450) {
+        drawList.push({
+          y: 384,
+          draw: () => {
+            this.ctx.save();
+            this.ctx.beginPath();
+            this.ctx.ellipse(323, 346, 46, 39, 0, 0, Math.PI * 2);
+            this.ctx.clip();
+            this.ctx.drawImage(this.assets.backgroundMeadow, 0, 0, this.mapWidth, this.mapHeight);
+            this.ctx.restore();
+          }
+        });
+      }
+      // Övre högra höbalen (bas y: 472, x: 2315..2415)
+      if (this.assets.backgroundMeadow && wy < 472 && wx > 2220) {
+        drawList.push({
+          y: 472,
+          draw: () => {
+            this.ctx.save();
+            this.ctx.beginPath();
+            this.ctx.ellipse(2365, 432, 52, 42, 0, 0, Math.PI * 2);
+            this.ctx.clip();
+            this.ctx.drawImage(this.assets.backgroundMeadow, 0, 0, this.mapWidth, this.mapHeight);
+            this.ctx.restore();
+          }
+        });
+      }
       // Höbal Center (bas y: 565, x: 904..1045)
       if (this.assets.baleCenter && ((wy < 565 && wx > 760 && wx < 1190) || (fy < 565 && fx > 760 && fx < 1190))) {
         drawList.push({ y: 565, draw: () => this.ctx.drawImage(this.assets.baleCenter, 904, 472) });
@@ -7214,18 +7151,10 @@ class BlueClintGame {
     this.ctx.stroke();
 
     this.ctx.setLineDash([]);
-    this.ctx.font = 'bold 24px Outfit, sans-serif';
+    this.ctx.font = '32px sans-serif';
     this.ctx.textAlign = 'center';
     this.ctx.textBaseline = 'middle';
-    this.ctx.lineWidth = 5;
-    this.ctx.strokeStyle = 'rgba(10, 15, 28, 0.94)';
-
-    const exitText = isUnlocked
-      ? `⬅️ TILLBAKA ÖVER VÄGEN (4/4 🌸 UPPLÅST!)`
-      : `🔒 LÅST: Plocka 4/4 blåklint först (${this.woman.flowersPicked}/4 🌸)`;
-    this.ctx.strokeText(exitText, 0, -4);
-    this.ctx.fillStyle = isUnlocked ? '#fef08a' : '#fca5a5';
-    this.ctx.fillText(exitText, 0, -4);
+    this.ctx.fillText(isUnlocked ? '⬅️' : '🔒', 0, -2);
 
     this.ctx.restore();
   }
