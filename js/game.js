@@ -1522,10 +1522,10 @@ class Camera {
     this.mapHeight = mapHeight;
     this.game = game;
     this.x = mapWidth / 2;
-    this.y = mapHeight / 2;
+    this.y = 850;
     this.zoom = 1.0;
     this.targetX = mapWidth / 2;
-    this.targetY = mapHeight / 2;
+    this.targetY = 850;
     this.targetZoom = 1.0;
     this.mode = 'OVERVIEW';
     this.autoFollow = false;
@@ -1544,7 +1544,7 @@ class Camera {
     this.mode = 'OVERVIEW';
     this.autoFollow = false;
     this.targetX = this.mapWidth / 2;
-    this.targetY = this.mapHeight / 2;
+    this.targetY = (this.game && this.game.currentScene === 'ANG') ? 990 : 850;
     this.targetZoom = 1.0;
   }
 
@@ -1562,27 +1562,72 @@ class Camera {
     this.targetZoom = zoom;
   }
 
-  update(deltaTime, targetFollow = null) {
-    if (this.game && this.game.currentScene === 'ANG') {
-      // I Scen 2 (Ängen / BakMap_Ang.jpg): Ingen zoomning, hela bilden visas som den är i helvy
-      this.targetX = this.mapWidth / 2;
-      this.targetY = this.mapHeight / 2;
-      this.targetZoom = 1.0;
-    } else {
-      if (this.autoFollow && targetFollow && targetFollow.visible) {
-        if (targetFollow.state === 'DEAD') {
-          // Följ kvinnan tätt medan hon flyger iväg och landar vid påkörning!
-          this.targetX = targetFollow.x * 0.88 + 1220 * 0.12;
-          this.targetY = targetFollow.y * 0.88 + 825 * 0.12;
-        } else {
-          // I Korsningen: Följ kvinnan mjukt så både gräsplätten (midsommarstången), vägen och ängsingången syns tydligt
-          const crossingCenterX = 1220;
-          const crossingCenterY = 825;
-          this.targetX = targetFollow.x * 0.62 + crossingCenterX * 0.38;
-          this.targetY = targetFollow.y * 0.58 + crossingCenterY * 0.42;
-        }
-      }
+  snapTo(x, y, zoom = 1.0) {
+    this.x = x;
+    this.y = y;
+    this.targetX = x;
+    this.targetY = y;
+    this.zoom = zoom;
+    this.targetZoom = zoom;
+  }
+
+  getViewState(canvas) {
+    if (!canvas || !canvas.width || !canvas.height) {
+      return { x: this.x, y: this.y, scaleX: this.zoom, scaleY: this.zoom };
     }
+    const viewAspect = canvas.width / canvas.height;
+    const isMeadow = this.game && this.game.currentScene === 'ANG';
+    let scaleX;
+    let scaleY;
+    if (viewAspect >= 1.0) {
+      if (isMeadow) {
+        // Scen 2 (Ängen): 1:1 proportionerlig helskärm utan utdragning (Töreboda/Skövde-skyltar m.m.) upp till ~16:9!
+        // På ännu bredare skärmar (t.ex. 20:9 mobil) hålls ändå hela höjden mellan bonden och skylten synlig.
+        const playfieldHeight = 1340;
+        const coverScale = Math.max(canvas.width / this.mapWidth, canvas.height / this.mapHeight) * this.zoom;
+        const minScaleYForPlayfield = (canvas.height / playfieldHeight) * this.zoom;
+        if (coverScale <= minScaleYForPlayfield) {
+          scaleX = coverScale;
+          scaleY = coverScale;
+        } else {
+          scaleX = (canvas.width / this.mapWidth) * this.zoom;
+          scaleY = minScaleYForPlayfield;
+        }
+      } else {
+        // Scen 1 (Korsningen): 1:1 proportionerlig helskärm utan utdragning och utan svarta kanter!
+        const coverScale = Math.max(canvas.width / this.mapWidth, canvas.height / this.mapHeight) * this.zoom;
+        scaleX = coverScale;
+        scaleY = coverScale;
+      }
+    } else {
+      // Stående mobil: Proportionerlig helvy så hela spelplanen syns utan att tryckas ihop
+      const fitScale = Math.min(canvas.width / this.mapWidth, canvas.height / this.mapHeight) * this.zoom;
+      scaleX = fitScale;
+      scaleY = fitScale;
+    }
+    const halfVisW = (canvas.width / scaleX) / 2;
+    const halfVisH = (canvas.height / scaleY) / 2;
+    const camX = halfVisW * 2 >= this.mapWidth - 0.5
+      ? this.mapWidth / 2
+      : Math.max(halfVisW, Math.min(this.mapWidth - halfVisW, this.x));
+    const camY = halfVisH * 2 >= this.mapHeight - 0.5
+      ? this.mapHeight / 2
+      : Math.max(halfVisH, Math.min(this.mapHeight - halfVisH, this.y));
+    return { x: camX, y: camY, scaleX, scaleY };
+  }
+
+  getSpriteAspectComp(canvas) {
+    const view = this.getViewState(canvas);
+    if (!view.scaleX || !view.scaleY) return 1;
+    return view.scaleY / view.scaleX;
+  }
+
+  update(deltaTime) {
+    // Scen 1 centreras på korsningen/stången (y = 850), Scen 2 centreras mellan bonden och vägskylten (y = 990)
+    const isMeadow = this.game && this.game.currentScene === 'ANG';
+    this.targetX = this.mapWidth / 2;
+    this.targetY = isMeadow ? 990 : 850;
+    this.targetZoom = 1.0;
 
     // Uppdatera kameraskakning
     if (this.shakeTimer > 0) {
@@ -1593,16 +1638,8 @@ class Camera {
       }
     }
 
-    // Begränsa kameraoffset vid zoom
-    if (this.targetZoom > 1.0) {
-      const halfW = (this.mapWidth / this.targetZoom) / 2;
-      const halfH = (this.mapHeight / this.targetZoom) / 2;
-      this.targetX = Math.max(halfW, Math.min(this.mapWidth - halfW, this.targetX));
-      this.targetY = Math.max(halfH, Math.min(this.mapHeight - halfH, this.targetY));
-    }
-
     // Mjuk Lerp
-    const lerpSpeed = 3.5;
+    const lerpSpeed = 4.0;
     const t = Math.min(1, deltaTime * lerpSpeed);
     this.x += (this.targetX - this.x) * t;
     this.y += (this.targetY - this.y) * t;
@@ -1614,24 +1651,27 @@ class Camera {
     let shakeY = 0;
     if (this.shakeTimer > 0 && this.shakeDuration > 0) {
       const decay = this.shakeTimer / this.shakeDuration;
-      const mag = this.shakeIntensity * decay;
+      const mag = this.shakeIntensity * decay * (this.game?.uiScale || 1);
       shakeX = (Math.random() - 0.5) * 2 * mag;
       shakeY = (Math.random() - 0.5) * 2 * mag;
     }
+    const view = this.getViewState(canvas);
     ctx.translate(canvas.width / 2 + shakeX, canvas.height / 2 + shakeY);
-    ctx.scale(this.zoom, this.zoom);
-    ctx.translate(-this.x, -this.y);
+    ctx.scale(view.scaleX, view.scaleY);
+    ctx.translate(-view.x, -view.y);
   }
 
   screenToWorld(screenX, screenY, canvas) {
-    const worldX = (screenX - canvas.width / 2) / this.zoom + this.x;
-    const worldY = (screenY - canvas.height / 2) / this.zoom + this.y;
+    const view = this.getViewState(canvas);
+    const worldX = (screenX - canvas.width / 2) / view.scaleX + view.x;
+    const worldY = (screenY - canvas.height / 2) / view.scaleY + view.y;
     return { x: worldX, y: worldY };
   }
 
   worldToScreen(worldX, worldY, canvas) {
-    const screenX = (worldX - this.x) * this.zoom + canvas.width / 2;
-    const screenY = (worldY - this.y) * this.zoom + canvas.height / 2;
+    const view = this.getViewState(canvas);
+    const screenX = (worldX - view.x) * view.scaleX + canvas.width / 2;
+    const screenY = (worldY - view.y) * view.scaleY + canvas.height / 2;
     return { x: screenX, y: screenY };
   }
 }
@@ -2290,8 +2330,7 @@ class WomanCharacter {
     // Vänd kvinnan mot vägen så man direkt känner igen hennes silhuett i blå klänning
     this.facing = (this.targetStepX >= this.exitStartX - 10) ? 'RIGHT' : 'LEFT';
 
-    // Zooma in mjukt mot bilen och korsningen när hon hoppar ur
-    this.game.camera.focusOn(1270, 840, 2.05);
+    this.game.camera.setOverview();
 
     this.game.updateWomanStatus('Kvinna: Hoppar ur bilen...');
     this.game.showToast('🚪 Bildörren öppnas... Kvinnan hoppar ut ur bilen!');
@@ -2344,8 +2383,7 @@ class WomanCharacter {
           });
         }
 
-        this.game.camera.focusOn(1320, 860, 2.05);
-        this.game.camera.startFollowing(2.05);
+        this.game.camera.setOverview();
         this.game.updateWomanStatus('Kvinna: Redo att springa! [WASD/Pilar]');
         this.game.showControlsHint(true);
         this.game.showToast('🏃‍♀️ Spring över vägen! Se upp för bilarna!');
@@ -2489,9 +2527,9 @@ class WomanCharacter {
       }
 
       if (this.game.currentScene === 'ANG') {
-        // På Ängen: Fri utforskning över hela fältet
+        // På Ängen: Fri utforskning inom hela den synliga ängen (från bonden ner till vägskylten)
         this.x = Math.max(70, Math.min(2350, this.x));
-        this.y = Math.max(120, Math.min(1700, this.y));
+        this.y = Math.max(360, Math.min(1655, this.y));
 
         // Ingen zoom i Scen 2 - behåll bilden som den är (zoom 1.0)
         this.game.camera.targetZoom = 1.0;
@@ -2515,12 +2553,7 @@ class WomanCharacter {
         // I Korsningen: Ge plats för både gräsplätten (midsommarstången) och hela korsningen
         this.x = Math.max(685, Math.min(1720, this.x));
         this.y = Math.max(585, Math.min(1150, this.y));
-
-        if (this.isMoving) {
-          this.game.camera.targetZoom = 2.05;
-        } else {
-          this.game.camera.targetZoom = 1.92;
-        }
+        this.game.camera.targetZoom = 1.0;
 
         // 1. Kontrollera om hon levererar blommor till midsommarstången på gräsplätten
         const poleZone = this.game.poleZone;
@@ -2721,9 +2754,8 @@ class WomanCharacter {
     this.crashTimer = 0;
     this.crashModalShown = false;
 
-    // Kameraskakning och följning genom luftfärden
+    // Kameraskakning vid påkörning
     this.game.camera.triggerShake(16, 0.36);
-    this.game.camera.startFollowing(2.1);
 
     // Liten initial blodstänk-markering vid kollisionspunkten
     this.game.addBloodPool(this.x, this.y, 14, true);
@@ -2860,8 +2892,7 @@ class WomanCharacter {
     this.crashSpinAngle = 0;
     this.crashModalShown = false;
     this.state = 'CONTROLLABLE';
-    this.game.camera.focusOn(this.x * 0.62 + 1220 * 0.38, this.y * 0.58 + 825 * 0.42, 1.98);
-    this.game.camera.startFollowing(1.98);
+    this.game.camera.setOverview();
     this.game.updateWomanStatus('Kvinna: Styrbar! [WASD/Piltangenter]');
     this.game.showToast(this.crossingSide === 'EAST'
       ? '🚶‍♀️ Tillbaka vid ängskanten! Plocka nya blommor på ängen eller spring över vägen!'
@@ -2910,9 +2941,13 @@ class WomanCharacter {
 
   drawPixelSprite(ctx) {
     const isCrossing = this.game.currentScene === 'KORSNING';
+    const aspectComp = this.game.camera ? this.game.camera.getSpriteAspectComp(this.game.canvas) : 1;
 
     ctx.save();
     ctx.translate(this.x, this.y);
+    if (aspectComp !== 1) {
+      ctx.scale(aspectComp, 1);
+    }
     if (isCrossing) {
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -2928,9 +2963,9 @@ class WomanCharacter {
     let perspectiveScale;
     let dh;
     if (isCrossing) {
-      // I Scen 1 (Korsningen): Tydlig och igenkännbar 3/4 pixel-sprite i harmoni med kartan och bilarna
+      // I Scen 1 (Korsningen): Tydlig och igenkännbar 3/4 pixel-sprite i helvy i harmoni med kartan och bilarna
       const t = Math.max(0, Math.min(1, (this.y - 680) / (1150 - 680)));
-      dh = Math.round(74 + t * 10); // ca 74-84 px (~58-64 px synlig figurhöjd, ~160 px i inzoomat läge)
+      dh = Math.round(92 + t * 12);
       perspectiveScale = dh / 320;
     } else {
       // I Scen 2 (Ängen): Vid vägen i förgrunden (y = 1550) ca 320 px hög, uppe på kullen (y = 550) ca 230 px
@@ -3088,14 +3123,14 @@ class WomanCharacter {
     // Liten blombukett-indikator ovanför kvinnan när hon bär blåklint
     if (this.flowersPicked > 0 && this.state !== 'DEAD') {
       ctx.save();
-      const badgeY = -dh + hopY - (isCrossing ? 12 : 18);
+      const badgeY = -dh + hopY - (isCrossing ? 16 : 18);
       const label = `🌸 ${this.flowersPicked}/${this.maxCarry}`;
-      ctx.font = isCrossing ? '700 11px Outfit, sans-serif' : '700 16px Outfit, sans-serif';
-      const w = ctx.measureText(label).width + (isCrossing ? 12 : 18);
-      const h = isCrossing ? 18 : 26;
+      ctx.font = isCrossing ? '700 15px Outfit, sans-serif' : '700 16px Outfit, sans-serif';
+      const w = ctx.measureText(label).width + (isCrossing ? 16 : 18);
+      const h = isCrossing ? 24 : 26;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
       ctx.strokeStyle = this.flowersPicked >= this.maxCarry ? '#facc15' : '#60a5fa';
-      ctx.lineWidth = isCrossing ? 1.4 : 2;
+      ctx.lineWidth = isCrossing ? 1.8 : 2;
       ctx.beginPath();
       ctx.roundRect(-w / 2, badgeY - h / 2, w, h, h / 2);
       ctx.fill();
@@ -3120,8 +3155,12 @@ class WomanCharacter {
   }
 
   drawFlowerPrompt(ctx, patch, charHeight = 300) {
+    const aspectComp = this.game.camera ? this.game.camera.getSpriteAspectComp(this.game.canvas) : 1;
     ctx.save();
     ctx.translate(this.x, this.y - charHeight - 22);
+    if (aspectComp !== 1) {
+      ctx.scale(aspectComp, 1);
+    }
 
     const pulse = 1.0 + Math.sin(performance.now() * 0.006) * 0.04;
     ctx.scale(pulse, pulse);
@@ -3275,7 +3314,7 @@ class FarmerCharacter {
   constructor(game) {
     this.game = game;
     this.x = 1650;
-    this.y = 540; // Uppe vid kullen och traktorvägen bakom staketet
+    this.y = 605; // Uppe vid kullen och traktorvägen bakom staketet (alltid synlig i 16:9!)
     this.patrolMinX = 1420;
     this.patrolMaxX = 1880;
     this.speed = 95; // px/s
@@ -3284,7 +3323,7 @@ class FarmerCharacter {
     this.state = 'PATROL'; // 'PATROL', 'AIM', 'SHOOT', 'RELOAD', 'IDLE'
     this.stateTimer = 0;
     this.shootCooldown = 2.0; // Fördröjning innan första skott
-    this.shotsRemaining = 1; // 2 skott i följd (dubbelpipa) från Steg 1 (8+ blommor)!
+    this.shotsRemaining = 1; // 2 skott i följd (dubbelpipa) efter att stången växt första gången (Steg 1, 8+ blommor)
     this.animFrame = 0;
     this.animTimer = 0;
 
@@ -3297,14 +3336,14 @@ class FarmerCharacter {
   reset() {
     const stage = this.game ? (this.game.midsommarStage || 0) : 0;
     this.x = 1650;
-    this.y = stage >= 2 ? 635 : (stage >= 1 ? 590 : 540);
-    this.patrolMinX = stage >= 2 ? 1040 : (stage >= 1 ? 1220 : 1420);
-    this.patrolMaxX = stage >= 2 ? 2050 : (stage >= 1 ? 1980 : 1880);
+    this.y = stage >= 4 ? 645 : (stage >= 3 ? 635 : (stage >= 2 ? 620 : 605));
+    this.patrolMinX = stage >= 4 ? 1040 : (stage >= 2 ? 1220 : 1420);
+    this.patrolMaxX = stage >= 4 ? 2050 : (stage >= 2 ? 1980 : 1880);
     this.direction = 1;
     this.facing = 'LEFT';
     this.state = 'PATROL';
     this.stateTimer = 0;
-    this.shootCooldown = stage >= 2 ? 1.5 : (stage >= 1 ? 1.9 : 2.3);
+    this.shootCooldown = stage >= 4 ? 1.5 : (stage >= 2 ? 1.9 : 2.3);
     this.shotsRemaining = 1;
     this.speechText = '';
     this.speechTimer = 0;
@@ -3312,21 +3351,8 @@ class FarmerCharacter {
   }
 
   getLeadTarget(woman) {
-    const stage = this.game.midsommarStage || 0;
-    const barrelX = this.x + (this.facing === 'RIGHT' ? 85 : -85);
-    const barrelY = this.y - 145;
-    let tx = woman.x;
-    let ty = woman.y - 120;
-    // På Steg 2 (16+ blommor) siktar bonden lite framför dit kvinnan springer så man måste finta!
-    if (stage >= 2 && woman.isMoving) {
-      const dist = Math.hypot(tx - barrelX, ty - barrelY);
-      const diff = this.game.getDifficultyLevel ? this.game.getDifficultyLevel() : 0;
-      const pelletSpeed = 980 + diff * 80;
-      const leadSec = Math.min(0.62, dist / pelletSpeed) * 0.58;
-      tx = Math.max(90, Math.min(2340, tx + (woman.velX || 0) * leadSec));
-      ty = Math.max(120, Math.min(1650, ty + (woman.velY || 0) * leadSec));
-    }
-    return { x: tx, y: ty };
+    // Sikta rakt på kvinnans nuvarande position (ingen framförhållning) så spelaren kan finta och ducka skotten!
+    return { x: woman.x, y: woman.y - 120 };
   }
 
   update(deltaTime, woman) {
@@ -3340,17 +3366,19 @@ class FarmerCharacter {
     const womanOnMeadow = woman.y < 1565 && woman.visible && woman.state === 'CONTROLLABLE';
     const diff = this.game.getDifficultyLevel ? this.game.getDifficultyLevel() : 0;
     const stage = this.game.midsommarStage || 0;
-    // Anpassa patrullområde & aggressivitet efter midsommarstångens byggsteg (0 / 8 / 16+)
-    const targetY = stage >= 2 ? 635 : (stage >= 1 ? 590 : 540);
+    const scaledDiff = Math.min(3, diff);
+    const scaledStage = Math.min(2, Math.max(0, stage - 1));
+    // Anpassa patrullområde & aggressivitet efter midsommarstångens byggsteg (4 / 8 / 12 / 16 / 20)
+    const targetY = stage >= 4 ? 645 : (stage >= 3 ? 635 : (stage >= 2 ? 620 : 605));
     if (Math.abs(this.y - targetY) > 1) {
       this.y += (targetY - this.y) * Math.min(1, deltaTime * 2);
     }
-    this.patrolMinX = stage >= 2 ? 1040 : (stage >= 1 ? 1220 : 1420);
-    this.patrolMaxX = stage >= 2 ? 2050 : (stage >= 1 ? 1980 : 1880);
+    this.patrolMinX = stage >= 4 ? 1040 : (stage >= 2 ? 1220 : 1420);
+    this.patrolMaxX = stage >= 4 ? 2050 : (stage >= 2 ? 1980 : 1880);
 
-    const currentSpeed = 115 + diff * 18 + stage * 28;
-    const aimTime = Math.max(0.42, 1.05 - diff * 0.08 - stage * 0.14);
-    const reloadCooldown = Math.max(0.85, 2.5 - diff * 0.22 - stage * 0.32);
+    const currentSpeed = 115 + scaledDiff * 18 + scaledStage * 28;
+    const aimTime = Math.max(0.85, 1.25 - scaledDiff * 0.06 - scaledStage * 0.09);
+    const reloadCooldown = Math.max(1.2, 2.5 - scaledDiff * 0.22 - scaledStage * 0.32);
 
     // 1. AI-tillståndsmaskin
     if (this.state === 'PATROL') {
@@ -3375,11 +3403,11 @@ class FarmerCharacter {
       if (womanOnMeadow && distToWoman < 2200 && this.shootCooldown <= 0) {
         this.state = 'AIM';
         this.stateTimer = aimTime;
-        this.shotsRemaining = stage >= 1 ? 2 : 1; // Dubbelpipa från Steg 1 (8+ blommor)!
+        this.shotsRemaining = stage >= 2 ? 2 : 1; // Dubbelpipa från 8+ blommor (Steg 2: tvärslån uppe)!
         this.facing = woman.x < this.x ? 'LEFT' : 'RIGHT';
-        const phrases = stage >= 2
+        const phrases = stage >= 4
           ? ['🔥 NU FÅR DU DUBBELPIPAN!', '💢 DU KOMMER INTE UNDAN!', '💥 RÖR INTE MIN BLÅKLINT!']
-          : (stage >= 1
+          : (stage >= 2
             ? ['💥 DUBBELSKOTT PÅ GÅNG!', '🌾 STICK FRÅN MIN ÅKER!', '💢 HÄR PLOCKAS INGA BLOMMOR!']
             : ['💥 Ge fan i min blåklint!', '🌾 Stick från min åker!', '💢 Här plockas inga blommor!', '🪓 Hörru du! Låt bli blommorna!']);
         this.speechText = phrases[Math.floor(Math.random() * phrases.length)];
@@ -3536,6 +3564,13 @@ class FarmerCharacter {
     const t = Math.max(0, Math.min(1, (this.y - 550) / (1550 - 550)));
     const perspectiveScale = 0.72 + t * 0.28;
     const dh = Math.round(320 * perspectiveScale);
+    const aspectComp = this.game.camera ? this.game.camera.getSpriteAspectComp(this.game.canvas) : 1;
+
+    // Kompensera breddförhållande för bondens figur, skugga, pratbubbla & mynningsflamma så han aldrig blir utdragen
+    ctx.save();
+    if (aspectComp !== 1) {
+      ctx.scale(aspectComp, 1);
+    }
 
     // Skugga på marken
     ctx.save();
@@ -3621,9 +3656,11 @@ class FarmerCharacter {
       ctx.restore();
     }
 
-    // Siktlinje (röd prickad linje sista 0.65s av AIM — visar förutsagt sikte på Steg 2!)
-    if (this.state === 'AIM' && this.stateTimer < 0.65) {
-      const barrelX = (this.facing === 'RIGHT' ? 85 : -85);
+    ctx.restore(); // Avsluta breddkompensation före världskoordinaternas siktlinje
+
+    // Siktlinje (röd prickad linje sista 0.78s av AIM så man hinner läsa siktet och finta!)
+    if (this.state === 'AIM' && this.stateTimer < 0.78) {
+      const barrelX = (this.facing === 'RIGHT' ? 85 : -85) * aspectComp;
       const barrelY = -145 * perspectiveScale;
       const aimTarget = this.getLeadTarget(this.game.woman);
       const relTargetX = aimTarget.x - this.x;
@@ -3910,10 +3947,9 @@ class BlueCar {
         this.suspensionBounce = Math.max(0, this.suspensionBounce - deltaTime * 1.8);
       }
 
-      // Steg 1: Mjuk kamera-inzoomning mot bilen och korsningsområdet
+      // Behåll full helvy över korsningen (ingen zoom)
       if (this.parkedTimer >= 0.4 && !this.zoomInitiated) {
         this.zoomInitiated = true;
-        this.game.camera.focusOn(1260, 860, 2.0);
       }
 
       // Steg 2: Öppna förardörren mjukt med första halvan av bildörrsljudet (öppningen)
@@ -4099,6 +4135,8 @@ class BlueClintGame {
   constructor() {
     this.canvas = document.getElementById('gameCanvas');
     this.ctx = this.canvas.getContext('2d', { alpha: false });
+    this.stageContainer = document.getElementById('stage-container');
+    this.uiScale = 1;
 
     // UI-element
     this.coordXElem = document.getElementById('coord-x');
@@ -4145,12 +4183,15 @@ class BlueClintGame {
     if (this.isTouchDevice) {
       document.body.classList.add('is-touch-device');
     }
+    this.btnRestart = document.getElementById('btn-restart');
     this.btnSound = document.getElementById('btn-sound');
     this.btnFullscreen = document.getElementById('btn-fullscreen');
 
     // Ljudmotor & startläge
     this.sound = new SoundManager();
     this.gameStarted = false;
+    this.toastTimer = null;
+    this.controlsHintTimer = null;
     this.btnToggleGrid = document.getElementById('btn-toggle-grid');
     this.btnTogglePath = document.getElementById('btn-toggle-path');
     this.btnSpawnCar = document.getElementById('btn-spawn-car');
@@ -4201,16 +4242,17 @@ class BlueClintGame {
       { x: 1190, y: 1120, r: 68, name: 'Södra träddungen & vass' }
     ];
 
-    // Midsommarstångens framsteg & zoner: växer i stora steg vid 8, 16 och 24 blåklintar (6 vändor x 4 blommor!)
+    // Midsommarstångens framsteg & zoner: växer VARJE vända i 5 steg — 4 (stång), 8 (tvärslå), 12 (vänster ring), 16 (höger ring), 20 (band & flagga!)
     this.midsommarFlowers = 0;
-    this.poleGrowthVisual = 0; // Mjukt animerat tillväxtvärde (0 -> 4 vid 8, 8 vid 16, 12 vid 24!)
-    this.midsommarGoal = 24;
-    this.midsommarStage = 0; // 0 (0-7), 1 (8-15), 2 (16-23), 3 (24 = färdig!)
+    this.poleGrowthVisual = 0;
+    this.midsommarMilestones = [4, 8, 12, 16, 20];
+    this.midsommarGoal = 20;
+    this.midsommarStage = 0; // 0 (0-3), 1 (4-7), 2 (8-11), 3 (12-15), 4 (16-19), 5 (20 = färdig!)
     this.midsommarComplete = false;
     this.tripsCompleted = 0;
     this.gameStartTime = performance.now();
     this.poleZone = { x: 815, y: 710, radius: 68 }; // Öppna gräsplätten väster om granarna
-    this.meadowExitZone = { x: 860, y: 1655, radius: 88 }; // Vägen längst ner på Ängen
+    this.meadowExitZone = { x: 860, y: 1615, radius: 88 }; // Vägen längst ner på Ängen (alltid synlig i 16:9!)
     this.pendingCrossingEntry = 'CAR'; // 'CAR' eller 'MEADOW'
 
     // Trädkronor som ritas som Y-sorterade förgrundslager från BakMap_Korsning.jpg när kvinnan går bakom träden
@@ -4441,11 +4483,14 @@ class BlueClintGame {
   }
 
   async init() {
+    this.resizeCanvas();
     this.setupEventListeners();
+    this.updateFullscreenButton();
     this.updateLivesUI();
     this.updateFlowerUI();
     this.updatePoleUI();
     await this.loadBackground();
+    this.resizeCanvas();
 
     // Spela Star Wars-rulltexten FÖRST, och visa sedan "Starta spelet"-skärmen!
     if (this.introCrawlOverlay && this.crawlContent) {
@@ -4520,6 +4565,12 @@ class BlueClintGame {
     // Lås upp både Web Audio och alla <audio>-filer för mobil (iOS Safari / Android) direkt i klicket!
     this.sound?.unlock(true);
 
+    // Gå automatiskt in i helskärm på mobil vid start (döljer webbläsarens adressfält)
+    if (this.isTouchDevice && !this.isFullscreen()) {
+      this.enterFullscreen({ silent: true });
+      window.scrollTo(0, 1);
+    }
+
     if (this.startOverlay) {
       this.startOverlay.classList.add('hidden');
     }
@@ -4588,19 +4639,45 @@ class BlueClintGame {
   setupEventListeners() {
     this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
     this.canvas.addEventListener('mouseleave', () => {
-      this.coordXElem.textContent = 'X: -';
-      this.coordYElem.textContent = 'Y: -';
+      if (this.coordXElem) this.coordXElem.textContent = 'X: -';
+      if (this.coordYElem) this.coordYElem.textContent = 'Y: -';
     });
 
     this.canvas.addEventListener('click', (e) => this.handleCanvasClick(e));
 
     this.btnFullscreen?.addEventListener('click', () => this.toggleFullscreen());
 
+    // Dynamisk helskärms- och rotationsanpassning (dator + mobil stående/liggande)
+    window.addEventListener('resize', () => this.resizeCanvas());
+    window.addEventListener('orientationchange', () => {
+      this.resizeCanvas();
+      setTimeout(() => {
+        this.resizeCanvas();
+        if (this.isTouchDevice) window.scrollTo(0, 1);
+      }, 160);
+      setTimeout(() => this.resizeCanvas(), 420);
+    });
+    window.visualViewport?.addEventListener('resize', () => this.resizeCanvas());
+    document.addEventListener('fullscreenchange', () => this.handleFullscreenChange());
+    document.addEventListener('webkitfullscreenchange', () => this.handleFullscreenChange());
+
+    // Starta om-knapp i toppmenyn
+    this.btnRestart?.addEventListener('click', () => {
+      if (this.introPlaying) {
+        this.finishIntroCrawl();
+      }
+      if (!this.gameStarted) {
+        this.startGame();
+      } else {
+        this.restartFullGame();
+      }
+    });
+
     // Ljud på/av toggle
     this.btnSound?.addEventListener('click', () => {
       const enabled = this.sound.toggleMute();
       this.btnSound.textContent = enabled ? '🔊' : '🔇';
-      this.showToast(enabled ? '🔊 Ljud på! Klicka på "Starta blå bil" för att höra däckskriket.' : '🔇 Ljud avstängt');
+      this.showToast(enabled ? '🔊 Ljud på' : '🔇 Ljud avstängt');
     });
 
     // Grid toggle
@@ -4679,6 +4756,11 @@ class BlueClintGame {
       this.finishIntroCrawl();
     });
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyF' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        this.toggleFullscreen();
+        return;
+      }
       if (this.introPlaying && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
         if (performance.now() - this.introStartedAt > 350) {
           e.preventDefault();
@@ -4876,20 +4958,37 @@ class BlueClintGame {
 
   showControlsHint(show) {
     if (!this.controlsHint) return;
+    if (this.controlsHintTimer) {
+      clearTimeout(this.controlsHintTimer);
+      this.controlsHintTimer = null;
+    }
     if (show) {
       this.controlsHint.classList.remove('hidden');
+      this.controlsHintTimer = setTimeout(() => {
+        this.controlsHint?.classList.add('hidden');
+        this.controlsHintTimer = null;
+      }, 5000);
     } else {
       this.controlsHint.classList.add('hidden');
     }
   }
 
-  showToast(text) {
+  showToast(text, durationMs = 4500) {
     const toast = document.getElementById('stage-info-toast');
     if (toast) {
+      if (this.toastTimer) {
+        clearTimeout(this.toastTimer);
+        this.toastTimer = null;
+      }
       toast.innerHTML = text;
+      toast.classList.remove('hidden');
       toast.style.animation = 'none';
       toast.offsetHeight;
       toast.style.animation = '';
+      this.toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        this.toastTimer = null;
+      }, durationMs);
     }
   }
 
@@ -5310,13 +5409,13 @@ class BlueClintGame {
 
   updateFlowerUI() {
     if (this.flowerCount) {
-      this.flowerCount.textContent = `I famnen: ${this.woman.flowersPicked}/${this.woman.maxCarry} 🌸`;
+      this.flowerCount.textContent = `🌸 ${this.woman.flowersPicked}/${this.woman.maxCarry}`;
     }
   }
 
   updatePoleUI() {
     if (this.poleCount) {
-      this.poleCount.textContent = `Stång: ${this.midsommarFlowers}/${this.midsommarGoal} (Steg ${this.midsommarStage}/3) 🌿`;
+      this.poleCount.textContent = `🌿 ${this.midsommarFlowers}/${this.midsommarGoal}`;
     }
   }
 
@@ -5333,7 +5432,7 @@ class BlueClintGame {
 
     const prevStage = this.midsommarStage;
     this.midsommarFlowers = Math.min(this.midsommarGoal, this.midsommarFlowers + added);
-    this.midsommarStage = Math.min(3, Math.floor(this.midsommarFlowers / 8));
+    this.midsommarStage = this.midsommarMilestones.filter(m => this.midsommarFlowers >= m).length;
     this.woman.flowersPicked = 0;
     this.woman.hasFlower = false;
     this.woman.velX = 0;
@@ -5341,9 +5440,9 @@ class BlueClintGame {
     this.woman.crossingSide = 'WEST';
     this.tripsCompleted++;
 
-    // Uppdatera röda bilens hastighet efter svårighetsgrad (skruvas upp per steg och vända)
-    const diff = this.getDifficultyLevel();
-    this.redCar.speed = 195 + diff * 22 + this.midsommarStage * 30;
+    // Uppdatera röda bilens hastighet efter svårighetsgrad (skruvas upp mjukt per steg och vända)
+    const diff = Math.min(3, this.getDifficultyLevel());
+    this.redCar.speed = 195 + diff * 20 + Math.min(2, Math.max(0, this.midsommarStage - 1)) * 28;
 
     this.updateFlowerUI();
     this.updatePoleUI();
@@ -5367,31 +5466,33 @@ class BlueClintGame {
     }
 
     if (this.midsommarFlowers >= this.midsommarGoal) {
-      // VINST! Midsommarstången är klar (24/24)!
+      // VINST! Midsommarstången är klar (16/16)!
       this.midsommarComplete = true;
       this.woman.state = 'SAFE';
       this.woman.celebrateTimer = 0;
       this.woman.isMoving = false;
       this.woman.facing = 'DOWN';
-      this.camera.focusOn(this.poleZone.x + 20, this.poleZone.y - 35, 2.15);
-      this.updateWomanStatus('Kvinna: GLAD MIDSOMMAR! Stången är klar! (24/24) 🌼🇸🇪');
-      this.showToast('🌼🇸🇪 GLAD MIDSOMMAR! Alla 24 blåklintar är samlade och midsommarstången står färdig!');
+      this.camera.setOverview();
+      this.updateWomanStatus(`Kvinna: GLAD MIDSOMMAR! Stången är klar! (${this.midsommarGoal}/${this.midsommarGoal}) 🌼🇸🇪`);
+      this.showToast(`🌼🇸🇪 GLAD MIDSOMMAR! Alla ${this.midsommarGoal} blåklintar är samlade och midsommarstången står färdig!`);
       setTimeout(() => {
-        this.showEndModal('VICTORY', 'Midsommarstången står färdig, prunkande av 24 blåklintar och vajar i sommarvinden på gräsplätten!');
+        this.showEndModal('VICTORY', `Midsommarstången står färdig, prunkande av ${this.midsommarGoal} blåklintar och vajar i sommarvinden på gräsplätten!`);
       }, 1700);
     } else if (this.midsommarStage > prevStage) {
       const stageNotices = [
         '',
-        '🌿 STEG 1 KLART (8/24): Stommen & tvärslån reser sig! Nu skjuter bonden DUBBELSKOTT och trafiken blir tätare!',
-        '🌿 STEG 2 KLART (16/24): Lövkransarna hänger uppe! Sista spurten — bonden förutsäger dina rörelser och sportbilar susar förbi!'
+        '🌿 STEG 1 KLART (4/20): Huvudstången reser sig med gröna björklöv! Hämta fler blåklintar!',
+        '🌿 STEG 2 KLART (8/20): Tvärslån är på plats! Nu skjuter bonden DUBBELSKOTT och trafiken blir tätare!',
+        '🌿 STEG 3 KLART (12/20): Första ringen (vänster lövkrans) hänger uppe! En ring till!',
+        '🌿 STEG 4 KLART (16/20): Båda ringarna hänger uppe! Sista vändan (4 blommor kvar) — se upp för sportbilar!'
       ];
-      this.updateWomanStatus(`Kvinna: Steg ${this.midsommarStage}/3 klart! (${this.midsommarFlowers}/${this.midsommarGoal})`);
+      this.updateWomanStatus(`Kvinna: Steg ${this.midsommarStage}/5 klart! (${this.midsommarFlowers}/${this.midsommarGoal})`);
       this.showToast(stageNotices[this.midsommarStage]);
     } else {
-      const nextMilestone = (this.midsommarStage + 1) * 8;
+      const nextMilestone = this.midsommarMilestones[this.midsommarStage] || this.midsommarGoal;
       const needed = nextMilestone - this.midsommarFlowers;
-      this.updateWomanStatus(`Kvinna: Lämnade 4 🌸 (${this.midsommarFlowers}/${this.midsommarGoal} — ${needed} kvar till Steg ${this.midsommarStage + 1})`);
-      this.showToast(`🌸 4 blåklintar lagda vid stången (${this.midsommarFlowers}/${this.midsommarGoal}) — ${needed} till så växer stången till Steg ${this.midsommarStage + 1}!`);
+      this.updateWomanStatus(`Kvinna: Lämnade ${added} 🌸 (${this.midsommarFlowers}/${this.midsommarGoal} — ${needed} kvar till Steg ${this.midsommarStage + 1})`);
+      this.showToast(`🌸 ${added} blåklintar lagda vid stången (${this.midsommarFlowers}/${this.midsommarGoal}) — ${needed} till så växer stången till Steg ${this.midsommarStage + 1}!`);
     }
   }
 
@@ -5408,10 +5509,10 @@ class BlueClintGame {
     if (type === 'VICTORY') {
       let stars = 1;
       let rankTitle = 'Midsommarhjälte!';
-      if ((livesLeft >= 3 && elapsedSec <= 240) || (livesLeft >= 2 && elapsedSec <= 180)) {
+      if ((livesLeft >= 3 && elapsedSec <= 210) || (livesLeft >= 2 && elapsedSec <= 160)) {
         stars = 3;
         rankTitle = 'Midsommarlegendar!';
-      } else if (livesLeft >= 2 || elapsedSec <= 300) {
+      } else if (livesLeft >= 2 || elapsedSec <= 270) {
         stars = 2;
         rankTitle = 'Skicklig blåklintsplockare!';
       }
@@ -5428,7 +5529,7 @@ class BlueClintGame {
     if (this.gameModalStats) {
       this.gameModalStats.innerHTML = `
         ${starPillHtml}
-        <span class="modal-stat-pill">🌿 Stång: ${this.midsommarFlowers}/${this.midsommarGoal} (Steg ${this.midsommarStage}/3)</span>
+        <span class="modal-stat-pill">🌿 Stång: ${this.midsommarFlowers}/${this.midsommarGoal} (Steg ${this.midsommarStage}/${this.midsommarMilestones.length})</span>
         <span class="modal-stat-pill">🏃‍♀️ Vändor: ${this.tripsCompleted}</span>
         <span class="modal-stat-pill">❤️ Liv kvar: ${livesLeft}/3</span>
         <span class="modal-stat-pill">⏱️ Tid: ${timeStr}</span>
@@ -5518,9 +5619,9 @@ class BlueClintGame {
 
       // Placera kvinnan på grusvägen till vänster om den blåa skylten (strax ovanför utgångszonen)
       this.woman.x = 860;
-      this.woman.y = 1545;
+      this.woman.y = 1510;
       this.woman.spawnX = 860;
-      this.woman.spawnY = 1545;
+      this.woman.spawnY = 1510;
       this.woman.facing = 'UP';
       this.woman.angle = -Math.PI / 2;
       this.woman.state = 'CONTROLLABLE';
@@ -5528,8 +5629,9 @@ class BlueClintGame {
       this.woman.isPicking = false;
       this.woman.zoneCooldown = 1.6;
 
-      // Scen 2 ska inte zoomas - visas som den är i helvy (zoom 1.0)
+      // Scen 2: Proportionerlig helskärm centrerad mellan bonden och vägskylten!
       this.camera.setOverview();
+      this.camera.snapTo(this.mapWidth / 2, 990, 1.0);
 
       // Uppdatera gränssnitt
       if (this.sceneTag) {
@@ -5571,8 +5673,8 @@ class BlueClintGame {
         this.woman.visible = true;
         this.woman.isMoving = false;
         this.woman.zoneCooldown = 1.8;
-        this.camera.focusOn(1340, 840, 1.98);
-        this.camera.startFollowing(1.98);
+        this.camera.setOverview();
+        this.camera.snapTo(this.mapWidth / 2, 850, 1.0);
         this.showControlsHint(true);
         this.updateWomanStatus(`Kvinna: Spring hem till gräsplätten! (${this.woman.flowersPicked} 🌸)`);
         this.showToast(`🏃‍♀️ Korsa vägen tillbaka till gräsplätten och bygg midsommarstången! (${this.woman.flowersPicked} 🌸 i famnen)`);
@@ -5580,8 +5682,8 @@ class BlueClintGame {
         // Normal återkomst till bilsidan
         this.woman.crossingSide = 'WEST';
         this.woman.respawnAtCar();
-        this.camera.focusOn(1260, 840, 1.98);
-        this.camera.startFollowing(1.98);
+        this.camera.setOverview();
+        this.camera.snapTo(this.mapWidth / 2, 850, 1.0);
         this.updateWomanStatus('Kvinna: Redo att korsa vägen');
         this.showToast('🛣️ Tillbaka vid korsningen! Korsa vägen till ängen eller bygg på midsommarstången.');
       }
@@ -5625,8 +5727,7 @@ class BlueClintGame {
       this.switchScene('KORSNING', {
         onComplete: () => {
           this.woman.respawnAtCar();
-          this.camera.focusOn(1320, 860, 2.0);
-          this.camera.startFollowing(2.0);
+          this.camera.setOverview();
           this.showControlsHint(true);
         }
       });
@@ -5635,8 +5736,7 @@ class BlueClintGame {
 
     if (this.blueCar.state === 'PARKED' && this.blueCar.womanExited) {
       this.woman.respawnAtCar();
-      this.camera.focusOn(1320, 860, 2.0);
-      this.camera.startFollowing(2.0);
+      this.camera.setOverview();
       this.showControlsHint(true);
     } else {
       this.blueCar.spawn();
@@ -5653,11 +5753,12 @@ class BlueClintGame {
       (!isNorthbound && this.redCar.visible && !this.redCar.isFinished && this.redCar.distance < 300);
     if (laneBusy) return;
 
-    const diff = this.getDifficultyLevel();
+    const diff = Math.min(3, this.getDifficultyLevel());
     const stage = this.midsommarStage || 0;
+    const scaledStage = Math.min(2, Math.max(0, stage - 1));
 
-    // På Steg 2 (16+ blommor): ~22% chans att en blixtsnabb rally-/sportbil susar förbi!
-    if (stage >= 2 && Math.random() < 0.22) {
+    // På sista spurten (Steg 4, 16+ blommor): ~22% chans att en blixtsnabb rally-/sportbil susar förbi!
+    if (stage >= 4 && Math.random() < 0.22) {
       const rallyPresets = [
         { color: '#ea580c', dark: '#9a3412', light: '#fb923c', roof: '#f97316' }, // Rally-orange
         { color: '#eab308', dark: '#854d0e', light: '#fef08a', roof: '#facc15' }  // Sportgul
@@ -5691,7 +5792,7 @@ class BlueClintGame {
       const cargo = cargoOptions[Math.floor(Math.random() * cargoOptions.length)];
       const moped = new TrafficCar(path, {
         game: this,
-        speed: (155 + diff * 18 + stage * 18) + Math.random() * (40 + diff * 6),
+        speed: (155 + diff * 18 + scaledStage * 18) + Math.random() * (40 + diff * 6),
         variant: 'packmoppe',
         color: mc.color,
         darkColor: mc.dark,
@@ -5711,10 +5812,10 @@ class BlueClintGame {
       { variant: 'hatch', color: '#2a7f8a', dark: '#184e57', light: '#4aa5b0', roof: '#338c96' }  // Petrolblå halvkombibil
     ];
     const preset = carPresets[Math.floor(Math.random() * carPresets.length)];
-    const baseSpeed = (195 + diff * 22 + stage * 26) + Math.random() * (55 + diff * 10);
+    const baseSpeed = (195 + diff * 22 + scaledStage * 26) + Math.random() * (55 + diff * 10);
 
-    // Från Steg 1 (8+ blommor): ~32% chans att två bilar kör i tät karavan (samma fart, 225 px isär)!
-    const spawnConvoy = stage >= 1 && Math.random() < 0.32 && this.trafficCars.length < 10;
+    // Från Steg 2 (8+ blommor): ~32% chans att två bilar kör i tät karavan (samma fart, 225 px isär)!
+    const spawnConvoy = stage >= 2 && Math.random() < 0.32 && this.trafficCars.length < 10;
     const car = new TrafficCar(path, {
       game: this,
       speed: baseSpeed,
@@ -5987,8 +6088,8 @@ class BlueClintGame {
 
     const stage = this.midsommarStage || 0;
     const diff = this.getDifficultyLevel ? this.getDifficultyLevel() : 0;
-    // På Steg 2 (16+ blommor) eller sena vändor hamnar 3 av 4 blåklintar uppe nära bonden!
-    const desiredUpper = (stage >= 2 || diff >= 3) ? 3 : 2;
+    // På sista vändan (Steg 4, 16+ blommor) hamnar 3 av 4 blåklintar uppe nära bonden!
+    const desiredUpper = stage >= 4 ? 3 : 2;
     const desiredLower = 4 - desiredUpper;
 
     const prevNames = this.lastPatchNames || new Set();
@@ -6064,7 +6165,7 @@ class BlueClintGame {
       if (l === 3) this.livesDisplay.textContent = '❤️❤️❤️';
       else if (l === 2) this.livesDisplay.textContent = '❤️❤️🤍';
       else if (l === 1) this.livesDisplay.textContent = '❤️🤍🤍';
-      else this.livesDisplay.textContent = '💀 DÖD';
+      else this.livesDisplay.textContent = '💀';
     }
   }
 
@@ -6245,8 +6346,8 @@ class BlueClintGame {
 
   handleMouseMove(event) {
     this.mouseMapPos = this.getMapCoordinates(event);
-    this.coordXElem.textContent = `X: ${this.mouseMapPos.x}`;
-    this.coordYElem.textContent = `Y: ${this.mouseMapPos.y}`;
+    if (this.coordXElem) this.coordXElem.textContent = `X: ${this.mouseMapPos.x}`;
+    if (this.coordYElem) this.coordYElem.textContent = `Y: ${this.mouseMapPos.y}`;
   }
 
   handleCanvasClick(event) {
@@ -6310,14 +6411,102 @@ class BlueClintGame {
     }
   }
 
-  toggleFullscreen() {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(err => {
-        console.warn(`Fel vid helskärm: ${err.message}`);
-      });
-    } else {
-      document.exitFullscreen();
+  resizeCanvas() {
+    if (!this.canvas) return;
+    const container = this.stageContainer || this.canvas.parentElement;
+    const cssW = Math.max(1, container ? container.clientWidth : window.innerWidth);
+    const cssH = Math.max(1, container ? container.clientHeight : window.innerHeight);
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxDim = 2560;
+    const scale = Math.min(dpr, maxDim / Math.max(cssW, cssH));
+    const targetW = Math.max(1, Math.round(cssW * scale));
+    const targetH = Math.max(1, Math.round(cssH * scale));
+
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
     }
+    this.uiScale = targetW / cssW;
+  }
+
+  isFullscreen() {
+    return !!(
+      document.fullscreenElement ||
+      document.webkitFullscreenElement ||
+      document.mozFullScreenElement ||
+      document.msFullscreenElement
+    );
+  }
+
+  enterFullscreen(options = {}) {
+    const el = document.documentElement;
+    const req = el.requestFullscreen ||
+      el.webkitRequestFullscreen ||
+      el.mozRequestFullScreen ||
+      el.msRequestFullscreen;
+
+    if (!req) {
+      if (!options.silent) {
+        this.showToast('📱 Tips: Vrid mobilen liggande eller välj "Lägg till på hemskärmen" för helskärm!');
+      }
+      return;
+    }
+
+    try {
+      const result = req.call(el, { navigationUI: 'hide' });
+      if (result && typeof result.catch === 'function') {
+        result.catch(() => {
+          if (!options.silent) {
+            this.showToast('📱 Kunde inte aktivera helskärm i denna webbläsare — vrid mobilen liggande för bred skärm!');
+          }
+        });
+      }
+    } catch {
+      if (!options.silent) {
+        this.showToast('📱 Vrid mobilen liggande för full bredd!');
+      }
+    }
+  }
+
+  exitFullscreen() {
+    const exit = document.exitFullscreen ||
+      document.webkitExitFullscreen ||
+      document.mozCancelFullScreen ||
+      document.msExitFullscreen;
+    if (exit) {
+      try {
+        const res = exit.call(document);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {}
+    }
+  }
+
+  toggleFullscreen() {
+    if (!this.isFullscreen()) {
+      this.enterFullscreen();
+    } else {
+      this.exitFullscreen();
+    }
+  }
+
+  handleFullscreenChange() {
+    const active = this.isFullscreen();
+    document.body.classList.toggle('is-fullscreen', active);
+    this.updateFullscreenButton();
+    this.resizeCanvas();
+    setTimeout(() => this.resizeCanvas(), 120);
+  }
+
+  updateFullscreenButton() {
+    if (!this.btnFullscreen) return;
+    const active = this.isFullscreen();
+    this.btnFullscreen.classList.toggle('active', active);
+    this.btnFullscreen.title = active ? 'Avsluta helskärm [Esc]' : 'Helskärm [F]';
+    this.btnFullscreen.setAttribute('aria-label', active ? 'Avsluta helskärm' : 'Helskärm');
+    this.btnFullscreen.innerHTML = active
+      ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"></path></svg>`
+      : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>`;
   }
 
   startLoop() {
@@ -6361,10 +6550,10 @@ class BlueClintGame {
 
       // Generera bara trafik efter att spelaren klickat "Starta spelet"
       if (this.gameStarted) {
-        const diff = this.getDifficultyLevel();
-        const stage = this.midsommarStage || 0;
-        const spawnInterval = Math.max(1.05, 3.6 - diff * 0.34 - stage * 0.45);
-        const maxCars = Math.min(12, 4 + diff + stage);
+        const diff = Math.min(3, this.getDifficultyLevel());
+        const stage = Math.min(2, Math.max(0, (this.midsommarStage || 0) - 1));
+        const spawnInterval = Math.max(1.35, 3.6 - diff * 0.34 - stage * 0.45);
+        const maxCars = Math.min(10, 4 + diff + stage);
         this.trafficSpawnTimer += deltaTime;
         if (this.trafficSpawnTimer >= spawnInterval) {
           this.trafficSpawnTimer = 0;
@@ -6374,8 +6563,9 @@ class BlueClintGame {
         }
       }
 
-      // Mjuk tillväxtanimation på midsommarstången — växer i tydliga byggsteg vid 8, 16 och 24 blommor!
-      const targetPoleVisual = this.midsommarStage * 4;
+      // Mjuk tillväxtanimation på midsommarstången — växer VARJE vända i 5 steg: 4 (stång), 8 (tvärslå), 12 (vänster ring), 16 (höger ring), 20 (klar!)
+      const poleVisualStages = [0, 3.1, 5.6, 7.2, 9.2, 12];
+      const targetPoleVisual = poleVisualStages[Math.min(poleVisualStages.length - 1, this.midsommarStage)] || 0;
       if (this.poleGrowthVisual < targetPoleVisual) {
         this.poleGrowthVisual = Math.min(targetPoleVisual, this.poleGrowthVisual + deltaTime * 3.2);
       } else if (this.poleGrowthVisual > targetPoleVisual) {
@@ -6426,6 +6616,11 @@ class BlueClintGame {
     // Uppdatera kvinna
     this.woman.update(deltaTime);
 
+    // Dölj styrningspåminnelsen så snart spelaren börjat gå
+    if (this.woman.isMoving && this.woman.state === 'CONTROLLABLE' && this.controlsHint && !this.controlsHint.classList.contains('hidden')) {
+      this.showControlsHint(false);
+    }
+
     // Uppdatera mobilens virtuella joystick & plocka-knapp
     this.updateTouchControlsUI();
 
@@ -6463,7 +6658,7 @@ class BlueClintGame {
     this.frameCount++;
     if (timestamp - this.lastFpsUpdate >= 500) {
       this.currentFps = Math.round((this.frameCount * 1000) / (timestamp - this.lastFpsUpdate));
-      this.fpsCounter.textContent = `${this.currentFps} FPS`;
+      if (this.fpsCounter) this.fpsCounter.textContent = `${this.currentFps} FPS`;
       this.frameCount = 0;
       this.lastFpsUpdate = timestamp;
     }
@@ -6511,6 +6706,11 @@ class BlueClintGame {
     // 1. Applicera Virtuell Kamera
     this.ctx.save();
     this.camera.applyTransform(this.ctx, this.canvas);
+
+    // Klipp spelvärlden exakt till kartans gränser så fordon och partiklar aldrig ritas utanför kartan
+    this.ctx.beginPath();
+    this.ctx.rect(0, 0, this.mapWidth, this.mapHeight);
+    this.ctx.clip();
 
     // Bakgrundskarta (Aktiv scen)
     if (this.assets.background) {
@@ -6659,13 +6859,7 @@ class BlueClintGame {
     // Återställ kameran
     this.ctx.restore();
 
-    // 2. Skärmgrafik
-    if (this.currentScene === 'KORSNING') {
-      this.renderCarWarnings();
-      this.renderObjectivePointer();
-    }
-
-    // 3. Mjuk scenövergångstona (Fade effect över hela skärmen)
+    // 2. Mjuk scenövergångstona (Fade effect över hela skärmen)
     if (this.transition.alpha > 0) {
       this.ctx.save();
       this.ctx.fillStyle = `rgba(6, 8, 13, ${this.transition.alpha})`;
@@ -6673,7 +6867,8 @@ class BlueClintGame {
 
       if (this.transition.alpha > 0.3) {
         const textAlpha = Math.min(1.0, (this.transition.alpha - 0.3) * 2.5);
-        this.ctx.font = '600 32px Outfit, sans-serif';
+        const fontPx = Math.round(26 * (this.uiScale || 1));
+        this.ctx.font = `600 ${fontPx}px Outfit, sans-serif`;
         this.ctx.fillStyle = `rgba(248, 250, 252, ${textAlpha})`;
         this.ctx.textAlign = 'center';
         this.ctx.textBaseline = 'middle';
@@ -6709,24 +6904,6 @@ class BlueClintGame {
     this.ctx.beginPath();
     this.ctx.ellipse(0, 4, p.radius + pulse, (p.radius + pulse) * 0.62, 0, 0, Math.PI * 2);
     this.ctx.stroke();
-
-    // Etikett under byggplatsen
-    this.ctx.setLineDash([]);
-    this.ctx.font = 'bold 14px Outfit, sans-serif';
-    this.ctx.textAlign = 'center';
-    this.ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-    this.ctx.shadowBlur = 7;
-    if (this.midsommarComplete) {
-      this.ctx.fillStyle = '#fde047';
-      this.ctx.fillText(`🌼 GLAD MIDSOMMAR! (${this.midsommarGoal}/${this.midsommarGoal}) 🇸🇪`, 0, p.radius * 0.62 + 22);
-    } else if (carrying) {
-      this.ctx.fillStyle = '#fef08a';
-      this.ctx.fillText(`🌿 LÄMNA BLÅKLINT! (+${this.woman.flowersPicked} 🌸)`, 0, p.radius * 0.62 + 22);
-    } else {
-      const nextMilestone = (this.midsommarStage + 1) * 8;
-      this.ctx.fillStyle = '#e2e8f0';
-      this.ctx.fillText(`STÅNG: ${this.midsommarFlowers}/${this.midsommarGoal} (Nästa steg vid ${nextMilestone} 🌸)`, 0, p.radius * 0.62 + 22);
-    }
 
     this.ctx.restore();
   }
@@ -6827,8 +7004,8 @@ class BlueClintGame {
       ctx.fill();
     };
 
-    // 2. Huvudstången växer kontinuerligt uppåt från 1 -> 6 blommor (35 px -> 162 px!)
-    const poleHeight = Math.min(162, 30 + g * 22);
+    // 2. Huvudstången reser sig till full höjd (162 px) redan på Steg 1 (g = 3.1)
+    const poleHeight = Math.min(162, 42 + g * 40);
     ctx.fillStyle = '#92400e';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 2.2;
@@ -6841,12 +7018,12 @@ class BlueClintGame {
     ctx.fillStyle = '#b45309';
     ctx.fillRect(-3, -poleHeight + 3, 3, Math.max(0, poleHeight - 4));
 
-    // 3. Björklöv klättrar upp längs pålen i takt med varje blomma (g = 1..6)
-    const leafLevels = Math.min(8, Math.floor(g * 1.35));
+    // 3. Björklöv klättrar upp längs hela pålen redan på Steg 1 (g = 3.1)
+    const leafLevels = Math.min(8, Math.floor(g * 2.6));
     for (let i = 0; i < leafLevels; i++) {
       const ly = -16 - i * 19;
       if (ly > -poleHeight + 4) {
-        const s = Math.min(1, g - i * 0.65);
+        const s = Math.min(1, g - i * 0.32);
         drawLeafCluster(i % 2 === 0 ? -1 : 1, ly, 10.5, 7, Math.max(0.3, s));
       }
     }
@@ -6919,8 +7096,8 @@ class BlueClintGame {
         drawCornflower(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, 3.8, k % 3 === 0, wScale);
       }
 
-      // Fladdrande blågula band (vänster vid 9+, höger vid 10+)
-      const ribbonThreshold = idx === 0 ? 8.8 : 9.6;
+      // Fladdrande blågula band (dyker upp på slutsteget 20/20 tillsammans med toppkransen & flaggan)
+      const ribbonThreshold = idx === 0 ? 10.0 : 10.6;
       if (g > ribbonThreshold) {
         const ribScale = Math.min(1, (g - ribbonThreshold) / 0.8);
         ctx.lineWidth = 2.8;
@@ -6938,8 +7115,9 @@ class BlueClintGame {
       }
     };
 
-    drawWreath(-42, 0, 6.3);
-    drawWreath(42, 1, 7.3);
+    // En ring i taget! Vänster ring vid Steg 2 (12/20, g=7.2), höger ring vid Steg 3 (16/20, g=9.2)
+    drawWreath(-42, 0, 6.2);
+    drawWreath(42, 1, 7.8);
 
     // 6. Blåklint & prästkragar som slår ut en efter en för varje levererad blomma (1..12)
     const flowerSpots = [
@@ -7052,49 +7230,6 @@ class BlueClintGame {
     this.ctx.restore();
   }
 
-  // --- Skärmpil i Korsningen mot aktuellt mål (Gräsplätten eller Ängen) ---
-  renderObjectivePointer() {
-    if (this.woman.state !== 'CONTROLLABLE' || this.midsommarComplete || this.camera.zoom < 1.1) return;
-
-    const carrying = this.woman.flowersPicked > 0;
-    const target = carrying ? this.poleZone : this.goal;
-    const screenPos = this.camera.worldToScreen(target.x, target.y, this.canvas);
-    const margin = 90;
-    const isOffScreen = screenPos.x < margin || screenPos.x > this.canvas.width - margin ||
-                        screenPos.y < margin || screenPos.y > this.canvas.height - margin;
-
-    if (!isOffScreen) return;
-
-    const clampedX = Math.max(150, Math.min(this.canvas.width - 150, screenPos.x));
-    const clampedY = Math.max(95, Math.min(this.canvas.height - 95, screenPos.y));
-    const text = carrying
-      ? `⬅️ GRÄSPLÄTTEN: BYGG STÅNG (${this.woman.flowersPicked} 🌸)`
-      : 'TILL ÄNGEN: PLOCKA BLÅKLINT 🌸 ➡️';
-
-    this.ctx.save();
-    this.ctx.translate(clampedX, clampedY);
-    const pulse = 0.96 + Math.sin(performance.now() * 0.008) * 0.04;
-    this.ctx.scale(pulse, pulse);
-
-    this.ctx.font = 'bold 14px Outfit, sans-serif';
-    const boxW = this.ctx.measureText(text).width + 32;
-    const boxH = 38;
-
-    this.ctx.fillStyle = carrying ? 'rgba(202, 138, 4, 0.92)' : 'rgba(5, 150, 105, 0.92)';
-    this.ctx.strokeStyle = '#ffffff';
-    this.ctx.lineWidth = 2;
-    this.ctx.beginPath();
-    this.ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 19);
-    this.ctx.fill();
-    this.ctx.stroke();
-
-    this.ctx.fillStyle = '#ffffff';
-    this.ctx.textAlign = 'center';
-    this.ctx.textBaseline = 'middle';
-    this.ctx.fillText(text, 0, 0);
-    this.ctx.restore();
-  }
-
   renderGoalZone() {
     const g = this.goal;
     const carryingFull = this.woman.flowersPicked >= this.woman.maxCarry;
@@ -7130,74 +7265,7 @@ class BlueClintGame {
     this.ctx.textBaseline = 'middle';
     this.ctx.fillText(carryingFull ? '💐' : '🌾', 0, -2);
 
-    // Rubrik
-    this.ctx.font = 'bold 15px Outfit, sans-serif';
-    this.ctx.fillStyle = carryingFull ? '#cbd5e1' : '#34d399';
-    this.ctx.textAlign = 'center';
-    this.ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-    this.ctx.shadowBlur = 8;
-    const label = this.midsommarComplete
-      ? 'ÄNGEN'
-      : (carryingFull ? 'FULL FAMN! GÅ TILL STÅNGEN ⬅️' : 'TILL ÄNGEN (BLÅKLINT) 🌸');
-    this.ctx.fillText(label, 0, -g.radius - 14);
-
     this.ctx.restore();
-  }
-
-  renderCarWarnings() {
-    // Varna för fordon som närmar sig korsningen när bilden är inzoomad
-    if (this.camera.zoom < 1.1) return;
-
-    const crossingX = 1450;
-    const crossingY = 880;
-    const allCars = [this.redCar, ...this.trafficCars].filter(c => c && (c.visible !== false || c.active));
-
-    allCars.forEach(car => {
-      const distToCrossing = Math.hypot(car.x - crossingX, car.y - crossingY);
-      const warnRange = car.isRally ? 1280 : 900;
-      if (distToCrossing > warnRange) return;
-
-      const screenPos = this.camera.worldToScreen(car.x, car.y, this.canvas);
-      const margin = 50;
-      const isOffScreen = screenPos.x < margin || screenPos.x > this.canvas.width - margin ||
-                          screenPos.y < margin || screenPos.y > this.canvas.height - margin;
-
-      if (isOffScreen) {
-        const clampedX = Math.max(margin + 60, Math.min(this.canvas.width - margin - 60, screenPos.x));
-        const clampedY = Math.max(margin + 25, Math.min(this.canvas.height - margin - 25, screenPos.y));
-
-        this.ctx.save();
-        this.ctx.translate(clampedX, clampedY);
-
-        const pulse = 0.9 + Math.sin(performance.now() * 0.01) * 0.1;
-        this.ctx.scale(pulse, pulse);
-
-        // Varningsbricka (Packmoppe, Snabb Sportbil eller vanlig bil)
-        const isMoped = car.variant === 'packmoppe';
-        const isRally = !!car.isRally;
-        const warnText = isRally
-          ? '🏎️ SNABB SPORTBIL!'
-          : (isMoped ? '🛵 PACKMOPPE NÄRMAR SIG!' : '⚠️ BIL NÄRMAR SIG!');
-        const boxW = isMoped ? 200 : (isRally ? 185 : 160);
-        this.ctx.fillStyle = isRally
-          ? 'rgba(180, 20, 60, 0.95)'
-          : (isMoped ? 'rgba(217, 119, 6, 0.92)' : 'rgba(220, 38, 38, 0.9)');
-        this.ctx.strokeStyle = isRally ? '#facc15' : '#ffffff';
-        this.ctx.lineWidth = isRally ? 2.6 : 2;
-        this.ctx.beginPath();
-        this.ctx.roundRect(-boxW / 2, -18, boxW, 36, 18);
-        this.ctx.fill();
-        this.ctx.stroke();
-
-        this.ctx.font = 'bold 13px Outfit, sans-serif';
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.textAlign = 'center';
-        this.ctx.textBaseline = 'middle';
-        this.ctx.fillText(warnText, 0, 0);
-
-        this.ctx.restore();
-      }
-    });
   }
 
   renderSkidmarks() {

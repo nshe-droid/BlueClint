@@ -6,13 +6,13 @@ Detta dokument sammanfattar struktur, spelmekanik och planerade förbättringar 
 1. **Intro:** Star Wars-inspirerad rullande introtext (*Episod I: Jakten på Blåklinten*), kan hoppas över med `Mellanslag`/`Enter`/`Esc`.
 2. **Scen 1 (`KORSNING`):** En blå bil tvärnitar i korsningen. Spelaren kliver ur, korsar landsvägen bland trafik (bilar, karavaner, sportbilar, packmoppar) och tar sig till ängen — och tillbaka med plockade blåklintar.
 3. **Scen 2 (`ANG`):** Plocka **4/4 blåklint** på ängen för att låsa upp utgången, samtidigt som bonden patrullerar och skjuter hagel. Ta skydd bakom höbalar, trästaket och vägskylt. Vid färre än 3 liv kan en **Guldblomma (+1 liv)** dyka upp nära bonden.
-4. **Midsommarstången:** Leverera blåklintarna till gräsplätten i korsningen. Stången byggs i 3 steg (**8**, **16** och klar vid **24** blåklintar) medan svårighetsgraden ökar.
+4. **Midsommarstången:** Leverera blåklintarna till gräsplätten i korsningen. Stången växer varje vända i 5 steg (**4** huvudstång, **8** tvärslå, **12** vänster ring, **16** höger ring och klar vid **20** blåklintar med band & flagga) medan svårighetsgraden ökar.
 5. **Slutskärm:** Visar tid, vändor, kvarvarande liv och betyg (1–3 stjärnor) vid vinst, eller Game Over vid 0 liv / påkörning.
 
 ## Styrning
 - **Dator:** `WASD` eller piltangenter för rörelse, `E` eller `Mellanslag` (eller klick på blomma) för att plocka.
 - **Mobil / Surfplatta:** Virtuell styrspak + Plocka-knapp aktiveras automatiskt vid första beröringen (inkl. iOS/Android-ljudupplåsning vid start).
-- **HUD:** Ljud på/av (`🔊`), helskärm, samt tillfälliga utvecklarknappar i footern (Grid, Visa körvägar, Rensa sladdspår, manuellt scenbyte m.m.).
+- **HUD:** Avskalad toppmeny med endast liv (`❤️`), midsommarstång (`🌿 0/20`), blåklint i famnen (`🌸 0/4`), starta om (`🔄`), ljud på/av (`🔊`) och helskärm.
 
 ## Filstruktur
 - **`index.html`**: Layout, HUD, startskärm, intro-crawl, vinst/gameover-modal och mobila pekkontroller.
